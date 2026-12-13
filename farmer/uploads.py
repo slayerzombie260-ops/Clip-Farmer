@@ -12,6 +12,8 @@ import json
 import os
 import random
 
+from .pipeline import _slug
+
 
 def _scopes():
     return [
@@ -200,7 +202,6 @@ def upload_all_clips(cfg):
     import glob
 
     from .config import load_config
-    from .pipeline import _slug
     root = load_config()
     name_map = {_slug(ch["name"]): ch["name"] for ch in root["channels"]}
     out_dir = root["out_dir"]
