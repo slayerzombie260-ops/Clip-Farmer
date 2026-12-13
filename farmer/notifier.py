@@ -77,8 +77,8 @@ def send_sms_twilio(cfg, message):
             raise RuntimeError(f"Twilio API returned {resp.status}")
 
 
-def send_ntfy(cfg, message):
-    topic = cfg["topic"]
+def send_ntfy(cfg, message, topic=None):
+    topic = topic or cfg["topic"]
     req = urllib.request.Request(
         f"https://ntfy.sh/{topic}",
         data=message.encode(),
@@ -90,8 +90,12 @@ def send_ntfy(cfg, message):
             raise RuntimeError(f"ntfy returned {resp.status}")
 
 
-def notify(cfg, message):
-    """Send `message` to the phone per config['notify']. Never raises."""
+def notify(cfg, message, topic=None):
+    """Send `message` to the phone per config['notify']. Never raises.
+
+    `topic` overrides the ntfy topic (used to route TikTok messages to a
+    separate topic: notify.tiktok_topic in config.yaml).
+    """
     provider = (cfg.get("provider") or "none").lower()
     if provider == "none":
         return False
@@ -101,7 +105,7 @@ def notify(cfg, message):
         elif provider == "twilio":
             send_sms_twilio(cfg["twilio"], message)
         elif provider == "ntfy":
-            send_ntfy(cfg["ntfy"], message)
+            send_ntfy(cfg["ntfy"], message, topic=topic)
         else:
             print(f"  (notify: unknown provider {provider!r}, skipping)")
             return False
@@ -109,3 +113,9 @@ def notify(cfg, message):
     except Exception as e:
         print(f"  !! notification failed: {e}")
         return False
+
+
+def notify_tiktok(cfg, message):
+    """TikTok-specific notification, routed to its own ntfy topic if set."""
+    t_cfg = cfg.get("tiktok_topic") or cfg.get("ntfy", {}).get("tiktok_topic")
+    return notify(cfg, f"[TikTok] {message}", topic=t_cfg)

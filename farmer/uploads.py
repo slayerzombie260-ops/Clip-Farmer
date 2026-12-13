@@ -182,12 +182,20 @@ def release_one(upload_cfg, root, force=False):
     tt_status = ""
     if root.get("tiktok", {}).get("enabled"):
         try:
-            from . import tiktok
+            from . import notifier, tiktok
             tiktok.post_video(root, path, f"{title}\n\n{description}")
             tt_status = " + TikTok"
+            notifier.notify_tiktok(root.get("notify", {}),
+                                   f"posted to TikTok inbox: {os.path.basename(path)}")
         except Exception as e:
             print(f"  !! TikTok post failed: {e}")
             tt_status = " (TikTok FAILED)"
+            try:
+                from . import notifier
+                notifier.notify_tiktok(root.get("notify", {}),
+                                       f"post FAILED for {os.path.basename(path)} — {e}")
+            except Exception:
+                pass
 
     ledger[path] = url
     delay_h = random.uniform(_COOLDOWN_MIN_H, _COOLDOWN_MAX_H)

@@ -86,7 +86,8 @@ title_template: "{creator} BEST MOMENTS #shorts"
 notify:
   provider: ntfy
   ntfy:
-    topic: "clip-farmer-k7x2m9q4"  # subscribe to this topic in the ntfy phone app
+    topic: "clip-farmer-k7x2m9q4"  # YouTube + farm messages
+    tiktok_topic: "clip-farmer-tiktok-k7x2m9q4"  # TikTok-only messages (subscribe separately)
   sent:
     from_number: ""
     to_number: ""     # your phone, e.g. "+15551234567"

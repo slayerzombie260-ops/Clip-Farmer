@@ -30,6 +30,8 @@ def main():
 
     sub.add_parser("auth-tiktok")
 
+    sub.add_parser("demo-tiktok", help="run the TikTok sandbox demo (for the review video)")
+
     up = sub.add_parser("upload")
     up.add_argument("--all", action="store_true",
                     help="bypass pacing and upload every pending clip at once")
@@ -76,6 +78,9 @@ def main():
         from farmer import uploads
         uploads.get_service(cfg["upload"])
         print("YouTube credentials saved.")
+    elif args.cmd == "demo-tiktok":
+        import demo_tiktok
+        demo_tiktok.main()
     elif args.cmd == "auth-tiktok":
         from farmer import tiktok
         tk = cfg.get("tiktok", {})
