@@ -48,8 +48,9 @@ def main():
             notifier.notify(cfg.get("notify", {}), f"Clip Farmer: farm CRASHED — {e}")
             raise
         if made:
+            queued = len(pipeline._pending_paths(cfg))
             notifier.notify(cfg.get("notify", {}),
-                            f"Clip Farmer: {len(made)} new clip(s) rendered and staged.")
+                            f"Clip Farmer: {len(made)} new clip(s) rendered ({queued} in queue).")
         else:
             queued = len(pipeline._pending_paths(cfg))
             notifier.notify(cfg.get("notify", {}),
@@ -62,8 +63,9 @@ def main():
             notifier.notify(cfg.get("notify", {}), f"Clip Farmer: farm CRASHED — {e}")
             raise
         if made:
+            queued = len(pipeline._pending_paths(cfg))
             notifier.notify(cfg.get("notify", {}),
-                            f"Clip Farmer: {len(made)} new clip(s) rendered and staged.")
+                            f"Clip Farmer: {len(made)} new clip(s) rendered ({queued} in queue).")
         else:
             queued = len(pipeline._pending_paths(cfg))
             notifier.notify(cfg.get("notify", {}),
@@ -86,7 +88,9 @@ def main():
                 raise
             print(status)
             if status.startswith("uploaded"):
-                notifier.notify(cfg.get("notify", {}), f"Clip Farmer: {status}")
+                queued = len(pipeline._pending_paths(load_config()))
+                notifier.notify(cfg.get("notify", {}),
+                                f"Clip Farmer: {status} ({queued} left in queue)")
 
 
 if __name__ == "__main__":
