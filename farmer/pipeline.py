@@ -4,7 +4,7 @@ import os
 import shutil
 import sys
 
-from . import captions, clips, downloader, highlights, render
+from . import captions, clips, dedupe, downloader, highlights, render, smartcrop, titles
 
 
 def _load_state(work_dir):
@@ -30,20 +30,33 @@ def _slug(s):
 
 
 def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
-    """Cut one highlight, transcribe it, caption it, render it. Returns output path."""
+    """Cut one highlight, dedupe-check it, transcribe, caption, render.
+
+    Returns (output_path, hook) or (None, reason) if skipped as a duplicate."""
     work = os.path.join(cfg["work_dir"], f"{video_id}_clip{idx}")
     os.makedirs(work, exist_ok=True)
+
+    # duplicate-moment guard: same stream moment clipped by several channels
+    dd_cfg = cfg.get("dedupe", {})
+    if dd_cfg.get("enabled", True):
+        env = dedupe.envelope(vod_path, hl["start"], hl["end"])
+        if dedupe.is_duplicate(env, cfg["work_dir"], dd_cfg.get("threshold", 0.85)):
+            shutil.rmtree(work, ignore_errors=True)
+            print(f"      skipped: duplicate moment")
+            return None, "duplicate"
 
     clip_cfg = cfg.get("captions", {})
     ass_path = None
     words = []
+    hook = None
     if clip_cfg.get("enabled", True):
         wav = os.path.join(work, "seg.wav")
         render.cut_audio(vod_path, hl["start"], hl["end"], wav)
         sys.stderr.write(f"    transcribing clip {idx}...\n")
         words = captions.transcribe_words(wav, clip_cfg.get("model", "small"))
+        hook = titles.hook_from_words(words)
 
-    hook_text = f"{creator} BEST MOMENTS" if cfg.get("hook_text", True) else None
+    hook_text = hook or f"{creator} BEST MOMENTS" if cfg.get("hook_text", True) else None
     if words:
         ass_path = captions.build_ass(
             words,
@@ -56,19 +69,29 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
 
     out_path = os.path.join(out_dir, _slug(creator), f"{video_id}_clip{idx}.mp4")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    render.render_clip(vod_path, hl["start"], hl["end"], out_path, ass_path=ass_path)
+
+    x_center = None
+    if cfg.get("smart_render", {}).get("face_tracking", True):
+        x_center = smartcrop.detect_face_x(vod_path, hl["start"], hl["end"])
+    render.render_clip(vod_path, hl["start"], hl["end"], out_path,
+                       ass_path=ass_path, x_center=x_center,
+                       loudnorm=cfg.get("smart_render", {}).get("loudnorm", True))
+    if dd_cfg.get("enabled", True):
+        dedupe.store(env, f"{video_id}_{idx}", cfg["work_dir"],
+                     {"creator": creator, "hook": hook})
 
     shutil.rmtree(work, ignore_errors=True)
     if ass_path and os.path.exists(ass_path):
         os.unlink(ass_path)
-    return out_path
+    return out_path, hook
 
 
-def _mark_done(state, work_dir, name, cid, c, made):
+def _mark_done(state, work_dir, name, cid, c, made, hooks=None):
     state.setdefault(name, {})[cid] = {
         "title": c["title"], "clips": made,
         "game": c.get("game"), "creator": name,
         "paths": made,
+        "hooks": hooks or {},
     }
     _save_state(work_dir, state)
 
@@ -107,6 +130,7 @@ def backfill_queue(cfg, min_pending=None, only_channel=None):
         return made
     work_dir = cfg["work_dir"]
     state = _load_state(work_dir)
+    hooks = {}
 
     for ch in cfg["channels"]:
         name = ch["name"]
@@ -188,13 +212,22 @@ def farm_clips(cfg, only_channel=None):
                 spots = highlights.find_highlights(
                     vod_path, c.get("duration"), clip_length=cfg["clip_length"],
                     n_clips=1, min_gap=1)
-                made = []
+                made, hooks = [], {}
                 for i, hl in enumerate(spots):
-                    out = process_clip(vod_path, hl, name, cid, i, cfg, out_dir)
+                    out, hook = process_clip(vod_path, hl, name, cid, i, cfg, out_dir)
+                    if not out:
+                        continue
                     made.append(out)
                     results.append(out)
+                    if hook:
+                        hooks[out] = hook
                     print(f"      -> {out}")
-                _mark_done(state, work_dir, name, cid, c, made)
+                if made:
+                    _mark_done(state, work_dir, name, cid, c, made, hooks)
+                else:
+                    state.setdefault(name, {})[cid] = {
+                        "title": c["title"], "clips": [], "skipped": "duplicate"}
+                    _save_state(work_dir, state)
             except Exception as e:
                 print(f"  !! failed on {cid}: {e}")
             finally:
@@ -241,13 +274,21 @@ def farm(cfg, only_channel=None):
                     n_clips=cfg["clips_per_video"],
                     min_gap=hl_cfg.get("min_gap", 90),
                 )
-                made = []
+                made, hooks = [], {}
                 for i, hl in enumerate(spots):
-                    out = process_clip(vod_path, hl, name, vid, i, cfg, out_dir)
+                    out, hook = process_clip(vod_path, hl, name, vid, i, cfg, out_dir)
+                    if not out:
+                        continue
                     made.append(out)
                     results.append(out)
+                    if hook:
+                        hooks[out] = hook
                     print(f"      clip {i}: {out}")
-                _mark_done(state, work_dir, name, vid, v, made)
+                if made:
+                    _mark_done(state, work_dir, name, vid, v, made, hooks)
+                else:
+                    state.setdefault(name, {})[vid] = {"title": v["title"], "clips": []}
+                    _save_state(work_dir, state)
             except Exception as e:
                 print(f"  !! failed on {vid}: {e}")
             finally:

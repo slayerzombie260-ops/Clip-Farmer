@@ -96,7 +96,7 @@ def _tag(word):
     return t if len(t) >= 3 and t not in _STOPWORDS else None
 
 
-def build_description(entry, creator):
+def build_description(entry, creator, hook=None):
     """Build a Short description with hashtags relevant to the clip."""
     title = (entry.get("title") or "").strip()
     game = entry.get("game")
@@ -111,7 +111,9 @@ def build_description(entry, creator):
         if len(tags) >= 12:
             break
     lines = []
-    if title:
+    if hook:
+        lines.append(f'{hook} - {creator}')
+    elif title:
         lines.append(title)
     lines.append(f"{creator} best moments! Watch till the end")
     lines.append("")
@@ -164,8 +166,12 @@ def release_one(upload_cfg, root, force=False):
     folder = os.path.basename(os.path.dirname(path))
     creator = entry.get("creator") or name_map.get(folder, folder)
     entry.setdefault("title", "")
-    title = root.get("title_template", "{creator} BEST MOMENTS #shorts").format(creator=creator)
-    description = build_description(entry, creator)
+    hook = (entry.get("hooks") or {}).get(path)
+    if hook:
+        title = f'"{hook}" - {creator} #shorts'[:100]
+    else:
+        title = root.get("title_template", "{creator} BEST MOMENTS #shorts").format(creator=creator)
+    description = build_description(entry, creator, hook=hook)
 
     service = get_service(upload_cfg)
     url = upload_short(service, path, title, description=description, privacy=root.get("upload", {}).get("privacy", "private"))

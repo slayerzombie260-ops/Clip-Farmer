@@ -10,6 +10,14 @@ work_dir: work            # downloads + temp files (safe to delete)
 min_queue: 3              # keep at least this many clips staged for release;
                           # if fewer, the farm digs back into ALL-TIME top clips
 
+smart_render:
+  face_tracking: true     # pan the 9:16 crop to follow the speaker's face
+  loudnorm: true          # normalize audio to YouTube's -14 LUFS standard
+
+dedupe:
+  enabled: true           # skip near-identical moments clipped by multiple channels
+  threshold: 0.85
+
 channels:
   - name: "OhnePixel"
     url: "https://www.twitch.tv/ohnepixel"      # 3.3M followers, top clip machine
