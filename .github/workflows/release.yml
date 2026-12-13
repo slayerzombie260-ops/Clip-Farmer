@@ -32,5 +32,16 @@ jobs:
       - name: Release next clip if cooldown elapsed
         run: python run.py upload
 
+      - name: Notify on failure
+        if: failure()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          if [ -n "$NTFY_TOPIC" ]; then
+            curl -s -H "Title: Clip Farmer — UPLOAD FAILED" -H "Tags: warning" \
+              -d "release/upload workflow crashed. Check logs: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+              https://ntfy.sh/$NTFY_TOPIC
+          fi
+
       - name: Persist state
         run: python -c "from farmer.cloud import commit_state; commit_state()"

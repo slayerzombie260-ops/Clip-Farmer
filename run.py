@@ -42,14 +42,32 @@ def main():
 
     if args.cmd == "farm":
         from farmer import pipeline
-        made = pipeline.farm(cfg, only_channel=args.channel)
-        notifier.notify(cfg.get("notify", {}),
-                        f"Clip Farmer: {len(made)} new clip(s) rendered and ready to upload.")
+        try:
+            made = pipeline.farm(cfg, only_channel=args.channel)
+        except Exception as e:
+            notifier.notify(cfg.get("notify", {}), f"Clip Farmer: farm CRASHED — {e}")
+            raise
+        if made:
+            notifier.notify(cfg.get("notify", {}),
+                            f"Clip Farmer: {len(made)} new clip(s) rendered and staged.")
+        else:
+            queued = len(pipeline._pending_paths(cfg))
+            notifier.notify(cfg.get("notify", {}),
+                            f"Clip Farmer: no new clips found (queue still has {queued} staged).")
     elif args.cmd == "clips":
         from farmer import pipeline
-        made = pipeline.farm_clips(cfg, only_channel=args.channel)
-        notifier.notify(cfg.get("notify", {}),
-                        f"Clip Farmer: {len(made)} new clip(s) rendered and ready to upload.")
+        try:
+            made = pipeline.farm_clips(cfg, only_channel=args.channel)
+        except Exception as e:
+            notifier.notify(cfg.get("notify", {}), f"Clip Farmer: farm CRASHED — {e}")
+            raise
+        if made:
+            notifier.notify(cfg.get("notify", {}),
+                            f"Clip Farmer: {len(made)} new clip(s) rendered and staged.")
+        else:
+            queued = len(pipeline._pending_paths(cfg))
+            notifier.notify(cfg.get("notify", {}),
+                            f"Clip Farmer: no new clips found (queue still has {queued} staged).")
     elif args.cmd == "auth-youtube":
         from farmer import uploads
         uploads.get_service(cfg["upload"])
@@ -61,7 +79,11 @@ def main():
             notifier.notify(cfg.get("notify", {}),
                             f"Clip Farmer: {n} clip(s) uploaded to YouTube (bulk mode).")
         else:
-            status = uploads.release_one(cfg["upload"], cfg, force=args.force)
+            try:
+                status = uploads.release_one(cfg["upload"], cfg, force=args.force)
+            except Exception as e:
+                notifier.notify(cfg.get("notify", {}), f"Clip Farmer: upload FAILED — {e}")
+                raise
             print(status)
             if status.startswith("uploaded"):
                 notifier.notify(cfg.get("notify", {}), f"Clip Farmer: {status}")
