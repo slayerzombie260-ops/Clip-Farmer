@@ -7,6 +7,8 @@ clips_per_video: 3        # how many highlights to cut from each new VOD
 clip_length: 45           # seconds (<=60 keeps it a YouTube Short)
 out_dir: clips            # final rendered vertical clips land here
 work_dir: work            # downloads + temp files (safe to delete)
+min_queue: 3              # keep at least this many clips staged for release;
+                          # if fewer, the farm digs back into ALL-TIME top clips
 
 channels:
   - name: "Joe Bart"

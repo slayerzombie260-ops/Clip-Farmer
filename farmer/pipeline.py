@@ -80,6 +80,78 @@ def _delete_download(work_dir, cid):
             os.unlink(p)
 
 
+def _pending_paths(cfg):
+    """Rendered clips that haven't been uploaded yet (the release queue)."""
+    import glob
+    ledger_p = os.path.join(cfg["work_dir"], "upload_state.json")
+    ledger = {}
+    if os.path.exists(ledger_p):
+        with open(ledger_p) as f:
+            ledger = json.load(f)
+    files = glob.glob(os.path.join(cfg["out_dir"], "*", "*.mp4"))
+    return [f for f in sorted(files) if f not in ledger]
+
+
+def backfill_queue(cfg, min_pending=None, only_channel=None):
+    """If the release queue is thin, look back at OLDER viral clips.
+
+    First tries the channel's configured period, then falls back to ALL_TIME
+    so there is always something processed and waiting for the paced releaser.
+    Returns list of produced clip paths.
+    """
+    if min_pending is None:
+        min_pending = cfg.get("min_queue", 3)
+    made = []
+    need = min_pending - len(_pending_paths(cfg))
+    if need <= 0:
+        return made
+    work_dir = cfg["work_dir"]
+    state = _load_state(work_dir)
+
+    for ch in cfg["channels"]:
+        name = ch["name"]
+        if only_channel and only_channel.lower() not in name.lower():
+            continue
+        if need <= 0:
+            break
+        url = ch["url"]
+        if "twitch.tv" not in url:
+            continue  # backfill only supports twitch top-clips for now
+        login = url.rstrip("/").split("/")[-1]
+        period0 = ch.get("period", "LAST_MONTH")
+        periods = [period0] + (["ALL_TIME"] if period0 != "ALL_TIME" else [])
+        for period in periods:
+            try:
+                items = clips.top_clips(login, limit=15, period=period)
+            except Exception as e:
+                print(f"  !! backfill list failed for {name} ({period}): {e}")
+                continue
+            unseen = [c for c in items if str(c["id"]) not in state.get(name, {})]
+            for c in unseen:
+                if need <= 0:
+                    break
+                cid = str(c["id"])
+                print(f"  backfill [{c.get('views', '?')} views, {period}] {c['title'][:55]}")
+                try:
+                    vod_path = downloader.download_video(c["url"], work_dir, cid)
+                    spots = highlights.find_highlights(
+                        vod_path, c.get("duration"), clip_length=cfg["clip_length"],
+                        n_clips=1, min_gap=1)
+                    for i, hl in enumerate(spots):
+                        out = process_clip(vod_path, hl, name, cid, i, cfg, cfg["out_dir"])
+                        made.append(out)
+                        need -= 1
+                        print(f"      -> {out}")
+                    _mark_done(state, work_dir, name, cid, c, made[-1:])
+                except Exception as e:
+                    print(f"  !! backfill failed on {cid}: {e}")
+                finally:
+                    _delete_download(work_dir, cid)
+            if need <= 0:
+                break
+    return made
+
+
 def farm_clips(cfg, only_channel=None):
     """Top-clips mode: pull already-viral clips (Twitch most-viewed), convert + caption.
 
@@ -127,6 +199,10 @@ def farm_clips(cfg, only_channel=None):
                 print(f"  !! failed on {cid}: {e}")
             finally:
                 _delete_download(work_dir, cid)
+
+    # top the queue back up (digs into ALL_TIME if needed)
+    made = backfill_queue(cfg, only_channel=only_channel)
+    results.extend(made)
     return results
 
 

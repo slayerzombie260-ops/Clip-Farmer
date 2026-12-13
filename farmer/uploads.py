@@ -121,6 +121,8 @@ def build_description(entry, creator):
 
 def release_one(upload_cfg, root, force=False):
     """Upload the oldest pending clip if the cooldown allows. Returns status string."""
+    from .pipeline import backfill_queue
+    """Upload the oldest pending clip if the cooldown allows. Returns status string."""
     state_p = os.path.join(root["work_dir"], "upload_state.json")
     ledger = {}
     if os.path.exists(state_p):
@@ -143,7 +145,14 @@ def release_one(upload_cfg, root, force=False):
     files = sorted(glob.glob(os.path.join(root["out_dir"], "*", "*.mp4")))
     pending = [p for p in files if p not in ledger]
     if not pending:
-        return "nothing pending — farm new clips first"
+        # queue empty: go back through older viral clips before giving up
+        print("queue empty -> backfilling from older top clips...")
+        backfill_queue(root, min_pending=1)
+        import glob as _g
+        files = sorted(_g.glob(os.path.join(root["out_dir"], "*", "*.mp4")))
+        pending = [p for p in files if p not in ledger]
+    if not pending:
+        return "nothing pending — even the backfill found nothing new"
 
     left = _cooldown_left(meta)
     if left > 0 and not force:
