@@ -11,12 +11,32 @@ min_queue: 3              # keep at least this many clips staged for release;
                           # if fewer, the farm digs back into ALL-TIME top clips
 
 channels:
+  - name: "OhnePixel"
+    url: "https://www.twitch.tv/ohnepixel"      # 3.3M followers, top clip machine
+    clips: 8
+    period: LAST_MONTH
+  - name: "Jynxzi"
+    url: "https://www.twitch.tv/jynxzi"         # 11.9M followers
+    clips: 8
+    period: LAST_MONTH
+  - name: "StableRonaldo"
+    url: "https://www.twitch.tv/stableronaldo"  # 5.5M followers
+    clips: 8
+    period: LAST_MONTH
+  - name: "CaseOh"
+    url: "https://www.twitch.tv/caseoh_"        # 9.5M followers
+    clips: 8
+    period: LAST_MONTH
   - name: "Joe Bart"
-    url: "https://www.twitch.tv/joe_bartolozzi"   # Twitch channel -> top clips mode
-    clips: 8                                   # how many top clips per run
-    period: LAST_MONTH                         # LAST_DAY|LAST_WEEK|LAST_MONTH|ALL_TIME
+    url: "https://www.twitch.tv/joe_bartolozzi" # Twitch channel -> top clips mode
+    clips: 8                                    # how many top clips per run
+    period: LAST_MONTH                          # LAST_DAY|LAST_WEEK|LAST_MONTH|ALL_TIME
   - name: "Los Pollos TV"
     url: "https://www.twitch.tv/lospollostv"
+    clips: 8
+    period: LAST_MONTH
+  - name: "Dr Donut"
+    url: "https://www.twitch.tv/drdonutttttt"
     clips: 8
     period: LAST_MONTH
   # - name: "Example (YouTube VODs)"
