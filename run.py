@@ -28,6 +28,8 @@ def main():
 
     sub.add_parser("auth-youtube")
 
+    sub.add_parser("auth-tiktok")
+
     up = sub.add_parser("upload")
     up.add_argument("--all", action="store_true",
                     help="bypass pacing and upload every pending clip at once")
@@ -74,6 +76,20 @@ def main():
         from farmer import uploads
         uploads.get_service(cfg["upload"])
         print("YouTube credentials saved.")
+    elif args.cmd == "auth-tiktok":
+        from farmer import tiktok
+        tk = cfg.get("tiktok", {})
+        client_key = tk.get("client_key") or os.environ.get("TT_CLIENT_KEY")
+        if not client_key:
+            sys.exit("put client_key in config.yaml tiktok section or TT_CLIENT_KEY env")
+        url = tiktok.auth_url(client_key)
+        print("Open this URL in your browser, log into TikTok, approve, then copy the")
+        print("code shown on the page and paste it here:")
+        print(url)
+        code = input("code: ").strip()
+        client_secret = tk.get("client_secret") or os.environ.get("TT_CLIENT_SECRET") or input("client_secret: ").strip()
+        resp = tiktok.exchange_code(client_key, client_secret, code)
+        print("TikTok tokens saved. refresh_token present:", bool(resp.get("refresh_token")))
     elif args.cmd == "upload":
         from farmer import uploads
         if args.all:

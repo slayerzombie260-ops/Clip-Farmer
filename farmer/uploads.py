@@ -175,13 +175,25 @@ def release_one(upload_cfg, root, force=False):
 
     service = get_service(upload_cfg)
     url = upload_short(service, path, title, description=description, privacy=root.get("upload", {}).get("privacy", "private"))
+
+    # mirror to TikTok if configured (same clip, same caption)
+    tt_status = ""
+    if root.get("tiktok", {}).get("enabled"):
+        try:
+            from . import tiktok
+            tiktok.post_video(root, path, f"{title}\n\n{description}")
+            tt_status = " + TikTok"
+        except Exception as e:
+            print(f"  !! TikTok post failed: {e}")
+            tt_status = " (TikTok FAILED)"
+
     ledger[path] = url
     delay_h = random.uniform(_COOLDOWN_MIN_H, _COOLDOWN_MAX_H)
     ledger[_META_LAST] = _ts().isoformat(timespec="seconds")
     ledger[_META_NEXT] = (_ts() + datetime.timedelta(hours=delay_h)).isoformat(timespec="seconds")
     with open(state_p, "w") as f:
         json.dump(ledger, f, indent=2)
-    return f"uploaded {os.path.basename(path)} -> {url} (next release in {delay_h:.1f}h)"
+    return f"uploaded {os.path.basename(path)} -> {url} (next release in {delay_h:.1f}h){tt_status}"
 
 
 def upload_all_clips(cfg):

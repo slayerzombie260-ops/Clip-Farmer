@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Clip Farmer — TikTok authorization</title>
+  <style>
+    body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 640px;
+           margin: 10vh auto; padding: 0 24px; color: #1a1a2e; background: #f6f7fb; line-height: 1.6; }
+    .card { background: #fff; border-radius: 14px; padding: 40px; box-shadow: 0 4px 24px rgba(0,0,0,.07); }
+    code { display: block; background: #eef0f6; padding: 12px; border-radius: 8px;
+           word-break: break-all; font-size: 13px; user-select: all; }
+    button { margin-top: 10px; padding: 8px 16px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>TikTok authorization complete?</h1>
+    <p>If TikTok redirected you here after login, copy the <strong>code</strong> value below and
+       paste it back into the terminal where you started the Clip Farmer auth:</p>
+    <code id="code">no code found in URL</code>
+    <button onclick="navigator.clipboard.writeText(document.getElementById('code').textContent)">Copy code</button>
+    <p style="color:#999;font-size:13px">This page only displays the code; it is not stored or sent anywhere.</p>
+  </div>
+  <script>
+    const p = new URLSearchParams(location.search);
+    document.getElementById("code").textContent = p.get("code") || "no code found in URL";
+  </script>
+</body>
+</html>

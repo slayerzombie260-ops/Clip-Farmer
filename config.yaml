@@ -18,6 +18,17 @@ dedupe:
   enabled: true           # skip near-identical moments clipped by multiple channels
   threshold: 0.85
 
+# TikTok mirroring: same clips, posted right after each YouTube upload.
+# Setup: developer.tiktok.com app -> Content Posting API + Login Kit ->
+# redirect URI https://slayerzombie260-ops.github.io/Clip-Farmer/tiktok-callback.html
+# then `python run.py auth-tiktok`.
+tiktok:
+  enabled: false          # flip to true once credentials are in
+  privacy: SELF_ONLY      # SELF_ONLY (unaudited app) | PUBLIC_TO_EVERYONE (after audit)
+  client_key: ""
+  client_secret: ""
+  refresh_token: ""       # or TT_REFRESH_TOKEN env / repo secret
+
 channels:
   - name: "OhnePixel"
     url: "https://www.twitch.tv/ohnepixel"      # 3.3M followers, top clip machine
