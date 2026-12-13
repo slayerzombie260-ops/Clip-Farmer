@@ -25,8 +25,8 @@ dedupe:
 tiktok:
   enabled: false          # flip to true once credentials are in
   privacy: SELF_ONLY      # SELF_ONLY (unaudited app) | PUBLIC_TO_EVERYONE (after audit)
-  client_key: ""
-  client_secret: ""
+  client_key: "sbaw8ygfkgbfafdvgq"       # SANDBOX keys (safe to commit; prod keys go in secrets)
+  client_secret: "cwIsDdZIruwodu6gL7W0pOXo1VkhyNLX"
   refresh_token: ""       # or TT_REFRESH_TOKEN env / repo secret
 
 channels:

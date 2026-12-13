@@ -8,10 +8,11 @@ Auth model:
     TT_CLIENT_KEY / TT_CLIENT_SECRET / TT_REFRESH_TOKEN (GitHub Actions).
 
 Posting model:
-  - POST /v2/post/publish/video/init/ -> chunked PUT upload -> status poll.
-  - Unaudited developer apps may only post with privacy_level SELF_ONLY
-    (a private draft); PUBLIC_TO_EVERYONE requires TikTok's audit. Config
-    `tiktok.privacy` picks the level.
+  - Unaudited developer apps (sandbox / pre-audit) may only use the INBOX
+    DRAFT endpoint (/v2/post/publish/inbox/video/init/): the video appears in
+    the creator's TikTok inbox and the creator taps to publish it.
+  - After TikTok's Direct Post audit is approved, set tiktok.privacy to
+    PUBLIC_TO_EVERYONE and the same call direct-posts publicly with caption.
 """
 import base64
 import hashlib
@@ -19,12 +20,14 @@ import json
 import os
 import secrets as pysecrets
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
 API = "https://open.tiktokapis.com/v2"
 _REDIRECT = "https://slayerzombie260-ops.github.io/Clip-Farmer/tiktok-callback.html"
 _STATE_FILE = "work/tiktok_auth.json"
+_UA = "clip-farmer/1.0"
 
 
 # ---------------------------------------------------------------- auth -----
@@ -37,12 +40,21 @@ def _ssl_ctx():
         return None
 
 
-def _post_form(url, data, headers=None):
+def _open(req, timeout):
     ctx = _ssl_ctx()
+    try:
+        return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+    except urllib.error.HTTPError as e:
+        body = e.read().decode(errors="replace")
+        raise RuntimeError(f"HTTP {e.code} from {req.full_url}: {body[:500]}") from e
+
+
+def _post_form(url, data, headers=None):
     req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode(),
                                  headers={"Content-Type": "application/x-www-form-urlencoded",
+                                          "User-Agent": _UA,
                                           **(headers or {})}, method="POST")
-    with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
+    with _open(req, 30) as r:
         return json.load(r)
 
 
@@ -51,7 +63,6 @@ def auth_url(client_key, redirect=_REDIRECT):
     verifier = pysecrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(
         hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    # stash verifier + state for the exchange step
     os.makedirs("work", exist_ok=True)
     with open(_STATE_FILE, "w") as f:
         json.dump({"verifier": verifier, "state": state}, f)
@@ -91,7 +102,6 @@ def _save_tokens(resp):
 
 
 def _credentials(cfg):
-    """Return (client_key, client_secret, refresh_token)."""
     tk_cfg = cfg.get("tiktok", {})
     client_key = tk_cfg.get("client_key") or os.environ.get("TT_CLIENT_KEY")
     client_secret = tk_cfg.get("client_secret") or os.environ.get("TT_CLIENT_SECRET")
@@ -104,8 +114,8 @@ def _credentials(cfg):
     if not (client_key and client_secret and refresh):
         raise RuntimeError(
             "TikTok credentials missing: need client_key, client_secret and "
-            "refresh_token (config.yaml tiktok section, tt_token.json, or "
-            "TT_CLIENT_KEY/TT_CLIENT_SECRET/TT_REFRESH_TOKEN env vars)")
+            "refresh_token (config.yaml tiktok section, work/tiktok_token.json, "
+            "or TT_CLIENT_KEY/TT_CLIENT_SECRET/TT_REFRESH_TOKEN env vars)")
     return client_key, client_secret, refresh
 
 
@@ -119,7 +129,6 @@ def get_access_token(cfg):
     })
     _save_tokens(resp)
     if resp.get("refresh_token") and resp["refresh_token"] != refresh:
-        # TikTok can rotate the refresh token; keep the newest one
         print("  note: TikTok rotated the refresh token; new one saved locally")
     return resp["access_token"]
 
@@ -127,34 +136,55 @@ def get_access_token(cfg):
 # ---------------------------------------------------------------- post -----
 
 def post_video(cfg, path, caption):
-    """Upload a video file and publish/draft it on TikTok. Returns publish_id."""
+    """Upload a video to TikTok. Returns publish_id.
+
+    Unaudited apps (pre-audit): inbox draft — appears in the creator's TikTok
+    inbox; the creator taps to publish (caption added in-app).
+    Audited (tiktok.privacy == PUBLIC_TO_EVERYONE): direct public post with
+    the full caption.
+    """
     token = get_access_token(cfg)
     tk_cfg = cfg.get("tiktok", {})
     privacy = tk_cfg.get("privacy", "SELF_ONLY")
+    direct = privacy == "PUBLIC_TO_EVERYONE"
     size = os.path.getsize(path)
     ctx = _ssl_ctx()
 
-    body = json.dumps({
-        "post_info": {
-            "title": caption[:2200],
-            "privacy_level": privacy,
-            "disable_duet": False,
-            "disable_comment": False,
-            "disable_stitch": False,
-        },
-        "source_info": {
-            "source": "FILE_UPLOAD",
-            "video_size": size,
-            "chunk_size": size,
-            "total_chunk_count": 1,
-        },
-    }).encode()
+    if direct:
+        endpoint = f"{API}/post/publish/video/init/"
+        payload = {
+            "post_info": {
+                "title": caption[:2200],
+                "privacy_level": privacy,
+                "disable_duet": False,
+                "disable_comment": False,
+                "disable_stitch": False,
+            },
+            "source_info": {
+                "source": "FILE_UPLOAD",
+                "video_size": size,
+                "chunk_size": size,
+                "total_chunk_count": 1,
+            },
+        }
+    else:
+        endpoint = f"{API}/post/publish/inbox/video/init/"
+        payload = {
+            "source_info": {
+                "source": "FILE_UPLOAD",
+                "video_size": size,
+                "chunk_size": size,
+                "total_chunk_count": 1,
+            },
+        }
+
     req = urllib.request.Request(
-        f"{API}/post/publish/video/init/", data=body,
+        endpoint, data=json.dumps(payload).encode(),
         headers={"Authorization": f"Bearer {token}",
-                 "Content-Type": "application/json; charset=UTF-8"},
+                 "Content-Type": "application/json; charset=UTF-8",
+                 "User-Agent": _UA},
         method="POST")
-    with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
+    with _open(req, 60) as r:
         init = json.load(r)
     if init.get("error", {}).get("code") != "ok":
         raise RuntimeError(f"TikTok init failed: {init.get('error')}")
@@ -165,25 +195,29 @@ def post_video(cfg, path, caption):
         data = f.read()
     req = urllib.request.Request(upload_url, data=data,
                                  headers={"Content-Type": "video/mp4",
-                                          "Content-Range": f"bytes 0-{size-1}/{size}"},
+                                          "Content-Range": f"bytes 0-{size-1}/{size}",
+                                          "User-Agent": _UA},
                                  method="PUT")
-    with urllib.request.urlopen(req, timeout=300, context=ctx) as r:
+    with _open(req, 300) as r:
         r.read()
 
-    # poll publish status
+    if not direct:
+        return publish_id  # inbox draft: no status polling endpoint
+
     for _ in range(12):
         time.sleep(5)
         req = urllib.request.Request(
             f"{API}/post/publish/status/fetch/",
             data=json.dumps({"publish_id": publish_id}).encode(),
             headers={"Authorization": f"Bearer {token}",
-                     "Content-Type": "application/json; charset=UTF-8"},
+                     "Content-Type": "application/json; charset=UTF-8",
+                     "User-Agent": _UA},
             method="POST")
-        with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
+        with _open(req, 30) as r:
             st = json.load(r)
         status = st.get("data", {}).get("status")
         if status in ("PUBLISH_COMPLETE", "SENT_TO_TIKTOK", "FAILED"):
             if status == "FAILED":
                 raise RuntimeError(f"TikTok publish failed: {st}")
             return publish_id
-    return publish_id  # still processing; TikTok will finish async
+    return publish_id  # still processing; TikTok finishes async
