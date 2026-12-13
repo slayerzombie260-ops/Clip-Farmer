@@ -1,0 +1,12 @@
+work/*
+!work/*.json
+!work/state.json
+clips/
+runtime/
+.venv/
+__pycache__/
+token.json
+client_secrets.json
+*.ass
+*.wav
+*.mp4

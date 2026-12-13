@@ -1,0 +1,59 @@
+# Clip Farmer configuration
+# -------------------------
+# Add any channel whose content you have permission to clip (many streamers
+# encourage clips; check their channel policies / ToS before monetizing).
+
+clips_per_video: 3        # how many highlights to cut from each new VOD
+clip_length: 45           # seconds (<=60 keeps it a YouTube Short)
+out_dir: clips            # final rendered vertical clips land here
+work_dir: work            # downloads + temp files (safe to delete)
+
+channels:
+  - name: "Joe Bart"
+    url: "https://www.twitch.tv/joe_bartolozzi"   # Twitch channel -> top clips mode
+    clips: 5                                   # how many top clips per run
+    period: LAST_MONTH                         # LAST_DAY|LAST_WEEK|LAST_MONTH|ALL_TIME
+  - name: "Los Pollos TV"
+    url: "https://www.twitch.tv/lospollostv"
+    clips: 5
+    period: LAST_MONTH
+  # - name: "Example (YouTube VODs)"
+  #   url: "https://www.youtube.com/@SomeChannel/streams"
+  #   videos: 2
+
+highlights:
+  # Energy/loudness based detection. Peaks in audio energy usually = hype,
+  # laughter, reactions.
+  min_gap: 90               # min seconds between two clips from same VOD
+
+captions:
+  enabled: true
+  model: small              # faster-whisper model: tiny/base/small/medium
+  position: bottom          # bottom | center
+  max_words: 4              # words shown per caption chunk
+
+title_template: "{creator} BEST MOMENTS #shorts"
+
+# Phone notification when a batch finishes. Providers:
+#   none   - off
+#   ntfy   - free push to phone: install ntfy app, pick a topic, set it below
+#   sent   - Sent (sent.dm) SMS: needs SENT_API_KEY/SENT_PROJECT_ID env vars,
+#            plus from_number/to_number under notify.sent
+#   twilio - Twilio SMS: needs account_sid, from_number/to_number under
+#            notify.twilio, and TWILIO_AUTH_TOKEN env var (ask agent to
+#            request it via secure prompt instead of pasting in chat)
+notify:
+  provider: ntfy
+  ntfy:
+    topic: "clip-farmer-k7x2m9q4"  # subscribe to this topic in the ntfy phone app
+  sent:
+    from_number: ""
+    to_number: ""     # your phone, e.g. "+15551234567"
+  twilio:
+    account_sid: ""
+    from_number: ""
+    to_number: ""
+upload:
+  privacy: private          # publish as private first so you can review
+  client_secrets: client_secrets.json   # Google OAuth file (see README)
+  token: token.json

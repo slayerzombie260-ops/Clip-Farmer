@@ -1,0 +1,36 @@
+name: release
+# Check the release queue hourly; ships at most 1 Short per 4-6h (cooldown
+# logic in farmer/uploads.py keeps the pace even though this runs hourly).
+on:
+  schedule:
+    - cron: "13 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: clip-farmer
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Write credentials from secrets
+        env:
+          CLIENT_SECRETS: ${{ secrets.YT_CLIENT_SECRETS }}
+          TOKEN: ${{ secrets.YT_TOKEN }}
+        run: |
+          printf '%s' "$CLIENT_SECRETS" > client_secrets.json
+          printf '%s' "$TOKEN" > token.json
+
+      - name: Release next clip if cooldown elapsed
+        run: python run.py upload
+
+      - name: Persist state
+        run: python -c "from farmer.cloud import commit_state; commit_state()"

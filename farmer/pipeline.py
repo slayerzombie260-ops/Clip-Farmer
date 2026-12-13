@@ -1,0 +1,179 @@
+"""Pipeline: fetch sources -> cut highlights -> caption -> render 9:16."""
+import json
+import os
+import shutil
+import sys
+
+from . import captions, clips, downloader, highlights, render
+
+
+def _load_state(work_dir):
+    p = os.path.join(work_dir, "state.json")
+    if os.path.exists(p):
+        with open(p, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+def _save_state(work_dir, state):
+    os.makedirs(work_dir, exist_ok=True)
+    with open(os.path.join(work_dir, "state.json"), "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2)
+
+
+def _slug(s):
+    keep = [c if c.isalnum() else "-" for c in s.lower()]
+    slug = "".join(keep).strip("-")
+    while "--" in slug:
+        slug = slug.replace("--", "-")
+    return slug[:60]
+
+
+def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
+    """Cut one highlight, transcribe it, caption it, render it. Returns output path."""
+    work = os.path.join(cfg["work_dir"], f"{video_id}_clip{idx}")
+    os.makedirs(work, exist_ok=True)
+
+    clip_cfg = cfg.get("captions", {})
+    ass_path = None
+    words = []
+    if clip_cfg.get("enabled", True):
+        wav = os.path.join(work, "seg.wav")
+        render.cut_audio(vod_path, hl["start"], hl["end"], wav)
+        sys.stderr.write(f"    transcribing clip {idx}...\n")
+        words = captions.transcribe_words(wav, clip_cfg.get("model", "small"))
+
+    hook_text = f"{creator} BEST MOMENTS" if cfg.get("hook_text", True) else None
+    if words:
+        ass_path = captions.build_ass(
+            words,
+            os.path.join(os.path.dirname(vod_path), f"{video_id}_clip{idx}.ass"),
+            max_words=clip_cfg.get("max_words", 4),
+            position=clip_cfg.get("position", "bottom"),
+            clip_start=hl["start"], clip_end=hl["end"],
+            hook_text=hook_text,
+        )
+
+    out_path = os.path.join(out_dir, _slug(creator), f"{video_id}_clip{idx}.mp4")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    render.render_clip(vod_path, hl["start"], hl["end"], out_path, ass_path=ass_path)
+
+    shutil.rmtree(work, ignore_errors=True)
+    if ass_path and os.path.exists(ass_path):
+        os.unlink(ass_path)
+    return out_path
+
+
+def _mark_done(state, work_dir, name, cid, c, made):
+    state.setdefault(name, {})[cid] = {
+        "title": c["title"], "clips": made,
+        "game": c.get("game"), "creator": name,
+        "paths": made,
+    }
+    _save_state(work_dir, state)
+
+
+def _delete_download(work_dir, cid):
+    for ext in ("mp4", "mkv", "webm"):
+        p = os.path.join(work_dir, f"{cid}.{ext}")
+        if os.path.exists(p):
+            os.unlink(p)
+
+
+def farm_clips(cfg, only_channel=None):
+    """Top-clips mode: pull already-viral clips (Twitch most-viewed), convert + caption.
+
+    Returns the list of produced clip paths."""
+    results = []
+    out_dir = cfg["out_dir"]
+    work_dir = cfg["work_dir"]
+    state = _load_state(work_dir)
+
+    for ch in cfg["channels"]:
+        name = ch["name"]
+        if only_channel and only_channel.lower() not in name.lower():
+            continue
+        print(f"== {name} ==")
+        url = ch["url"]
+        try:
+            if "twitch.tv" in url:
+                login = url.rstrip("/").split("/")[-1]
+                items = clips.top_clips(login, limit=ch.get("clips", 5),
+                                        period=ch.get("period", "LAST_MONTH"))
+            else:  # youtube / direct playlist
+                items = downloader.list_recent_videos(url, ch.get("clips", 5))
+        except Exception as e:
+            print(f"  !! could not list clips for {name}: {e}")
+            continue
+        for c in items:
+            cid = str(c["id"])
+            if cid in state.get(name, {}):
+                print(f"  - [{c.get('views', '?')} views] {c['title'][:55]} (done)")
+                continue
+            print(f"  + [{c.get('views', '?')} views] {c['title'][:55]}")
+            try:
+                vod_path = downloader.download_video(c["url"], work_dir, cid)
+                spots = highlights.find_highlights(
+                    vod_path, c.get("duration"), clip_length=cfg["clip_length"],
+                    n_clips=1, min_gap=1)
+                made = []
+                for i, hl in enumerate(spots):
+                    out = process_clip(vod_path, hl, name, cid, i, cfg, out_dir)
+                    made.append(out)
+                    results.append(out)
+                    print(f"      -> {out}")
+                _mark_done(state, work_dir, name, cid, c, made)
+            except Exception as e:
+                print(f"  !! failed on {cid}: {e}")
+            finally:
+                _delete_download(work_dir, cid)
+    return results
+
+
+def farm(cfg, only_channel=None):
+    """VOD mode: download full streams and mine them for highlights.
+
+    Returns the list of produced clip paths."""
+    results = []
+    """VOD mode: download full streams and mine them for highlights."""
+    out_dir = cfg["out_dir"]
+    work_dir = cfg["work_dir"]
+    state = _load_state(work_dir)
+    hl_cfg = cfg.get("highlights", {})
+
+    for ch in cfg["channels"]:
+        name = ch["name"]
+        if only_channel and only_channel.lower() not in name.lower():
+            continue
+        print(f"== {name} ==")
+        try:
+            videos = downloader.list_recent_videos(ch["url"], ch.get("videos", 2))
+        except Exception as e:
+            print(f"  !! could not list videos for {ch['url']}: {e}")
+            continue
+        for v in videos:
+            vid = str(v["id"])
+            if vid in state.get(name, {}):
+                print(f"  - {v['title'][:60]} (already processed)")
+                continue
+            print(f"  + {v['title'][:60]}")
+            try:
+                vod_path = downloader.download_video(v["url"], work_dir, vid)
+                spots = highlights.find_highlights(
+                    vod_path, v.get("duration") or 0,
+                    clip_length=cfg["clip_length"],
+                    n_clips=cfg["clips_per_video"],
+                    min_gap=hl_cfg.get("min_gap", 90),
+                )
+                made = []
+                for i, hl in enumerate(spots):
+                    out = process_clip(vod_path, hl, name, vid, i, cfg, out_dir)
+                    made.append(out)
+                    results.append(out)
+                    print(f"      clip {i}: {out}")
+                _mark_done(state, work_dir, name, vid, v, made)
+            except Exception as e:
+                print(f"  !! failed on {vid}: {e}")
+            finally:
+                _delete_download(work_dir, vid)
+    return results

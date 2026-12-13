@@ -1,0 +1,8 @@
+yt-dlp>=2024.10.22
+numpy>=1.26
+faster-whisper>=1.0.0
+PyYAML>=6.0
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
+# note: faster-whisper passes the removed `metadata_errors` kwarg to av>=15;
+# farmer/captions.py shims this, so any av version works

@@ -1,0 +1,20 @@
+"""Config loading."""
+import os
+import yaml
+
+DEFAULT_CONFIG = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config.yaml")
+
+
+def load_config(path=DEFAULT_CONFIG):
+    with open(path, "r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+    # resolve relative paths against project root
+    root = os.path.dirname(os.path.abspath(path))
+    for key in ("out_dir", "work_dir"):
+        if cfg.get(key) and not os.path.isabs(cfg[key]):
+            cfg[key] = os.path.join(root, cfg[key])
+    up = cfg.get("upload", {})
+    for key in ("client_secrets", "token"):
+        if up.get(key) and not os.path.isabs(up[key]):
+            up[key] = os.path.join(root, up[key])
+    return cfg
