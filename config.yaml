@@ -11,11 +11,11 @@ work_dir: work            # downloads + temp files (safe to delete)
 channels:
   - name: "Joe Bart"
     url: "https://www.twitch.tv/joe_bartolozzi"   # Twitch channel -> top clips mode
-    clips: 5                                   # how many top clips per run
+    clips: 8                                   # how many top clips per run
     period: LAST_MONTH                         # LAST_DAY|LAST_WEEK|LAST_MONTH|ALL_TIME
   - name: "Los Pollos TV"
     url: "https://www.twitch.tv/lospollostv"
-    clips: 5
+    clips: 8
     period: LAST_MONTH
   # - name: "Example (YouTube VODs)"
   #   url: "https://www.youtube.com/@SomeChannel/streams"
