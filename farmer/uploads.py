@@ -110,19 +110,29 @@ def _next_slot(now):
 
 
 def _slot_check(meta):
-    """Return (allowed, reason) for uploading right now."""
+    """Return (allowed, reason) for uploading right now.
+
+    Slots are 6:00/12:00/18:00/00:00 Caldwell. The hour AFTER each slot also
+    counts as a retry window: if the on-slot poke fails, the next hourly poke
+    still ships that slot. The 5h guard prevents double uploads within one
+    slot (an 18:10 upload makes the 19:10 poke a no-op).
+    """
     now = _boise_now()
     now_u = now.astimezone(datetime.timezone.utc).replace(tzinfo=None)
-    if now.hour not in _RELEASE_HOURS:
+    slot_hours = set()
+    for h in _RELEASE_HOURS:
+        slot_hours.add(h)
+        slot_hours.add((h + 1) % 24)  # retry window hour
+    if now.hour not in slot_hours:
         nxt = _next_slot(now)
         return False, (f"outside release slot — uploads go out at 6AM/noon/6PM/midnight "
                        f"Caldwell time; next: {nxt.strftime('%a %I:%M %p')} "
                        f"({nxt.strftime('%I:%M %p').lstrip('0')} Caldwell)")
-    # same-slot repeat guard (e.g. hourly check lands twice in one slot window)
+    # same-slot repeat guard (covers the slot hour + retry hour)
     last = meta.get(_META_LAST)
     if last:
         last_u = _ts(last)
-        if (now_u - last_u).total_seconds() < 5.5 * 3600:
+        if (now_u - last_u).total_seconds() < 5.0 * 3600:
             return False, "already uploaded in this slot"
     return True, ""
 
