@@ -88,8 +88,15 @@ def _boise_now():
 
 
 def _ts(iso=None):
-    return (datetime.datetime.now() if iso is None
-            else datetime.datetime.fromisoformat(iso))
+    """UTC-naive datetime. `iso` may be naive (treated as Caldwell local) or
+    timezone-aware — both normalize to UTC-naive for safe arithmetic."""
+    from zoneinfo import ZoneInfo
+    if iso is None:
+        return _boise_now().astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    dt = datetime.datetime.fromisoformat(iso)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo(_TZ_NAME))
+    return dt.astimezone(datetime.timezone.utc).replace(tzinfo=None)
 
 
 def _next_slot(now):
@@ -105,6 +112,7 @@ def _next_slot(now):
 def _slot_check(meta):
     """Return (allowed, reason) for uploading right now."""
     now = _boise_now()
+    now_u = now.astimezone(datetime.timezone.utc).replace(tzinfo=None)
     if now.hour not in _RELEASE_HOURS:
         nxt = _next_slot(now)
         return False, (f"outside release slot — uploads go out at 6AM/noon/6PM/midnight "
@@ -113,8 +121,8 @@ def _slot_check(meta):
     # same-slot repeat guard (e.g. hourly check lands twice in one slot window)
     last = meta.get(_META_LAST)
     if last:
-        last_dt = _ts(last)
-        if (now - last_dt).total_seconds() < 5.5 * 3600:
+        last_u = _ts(last)
+        if (now_u - last_u).total_seconds() < 5.5 * 3600:
             return False, "already uploaded in this slot"
     return True, ""
 
@@ -160,15 +168,22 @@ def build_description(entry, creator, hook=None):
 
 
 def release_one(upload_cfg, root, force=False):
-    """Upload the oldest pending clip if the cooldown allows. Returns status string."""
+    """Upload the oldest pending clip if we're inside a release slot.
+
+    Returns status string. Slot check runs FIRST (cheap): off-slot calls exit
+    in milliseconds without touching the queue or doing any work.
+    """
     from .pipeline import backfill_queue
-    """Upload the oldest pending clip if the cooldown allows. Returns status string."""
     state_p = os.path.join(root["work_dir"], "upload_state.json")
     ledger = {}
     if os.path.exists(state_p):
         with open(state_p) as f:
             ledger = json.load(f)
     meta = {k: v for k, v in ledger.items() if k.startswith("_")}
+
+    ok, reason = _slot_check(meta)
+    if not ok and not force:
+        return reason
 
     # metadata (title/game/creator) lives in the farm state; index it by output path
     farm_state_p = os.path.join(root["work_dir"], "state.json")
@@ -196,10 +211,6 @@ def release_one(upload_cfg, root, force=False):
         pending = [p for p in files if p not in ledger]
     if not pending:
         return "nothing pending — even the backfill found nothing new"
-
-    ok, reason = _slot_check(meta)
-    if not ok and not force:
-        return reason
 
     path = pending[0]
     entry = meta_by_path.get(path) or ledger.get(path, {})
