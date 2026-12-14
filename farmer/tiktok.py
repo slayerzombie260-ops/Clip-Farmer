@@ -8,11 +8,11 @@ Auth model:
     TT_CLIENT_KEY / TT_CLIENT_SECRET / TT_REFRESH_TOKEN (GitHub Actions).
 
 Posting model:
-  - Unaudited developer apps (sandbox / pre-audit) may only use the INBOX
-    DRAFT endpoint (/v2/post/publish/inbox/video/init/): the video appears in
-    the creator's TikTok inbox and the creator taps to publish it.
-  - After TikTok's Direct Post audit is approved, set tiktok.privacy to
-    PUBLIC_TO_EVERYONE and the same call direct-posts publicly with caption.
+  - tiktok.mode: "draft" (default) — INBOX DRAFT endpoint: every video lands
+    in the creator's TikTok inbox as a draft; the creator taps to publish and
+    can attach CSI topics/captions manually. Works pre- AND post-audit.
+  - tiktok.mode: "direct" — direct post, fully automatic, caption included.
+    Requires TikTok's Direct Post audit approval.
 """
 import base64
 import hashlib
@@ -146,7 +146,8 @@ def post_video(cfg, path, caption):
     token = get_access_token(cfg)
     tk_cfg = cfg.get("tiktok", {})
     privacy = tk_cfg.get("privacy", "SELF_ONLY")
-    direct = privacy == "PUBLIC_TO_EVERYONE"
+    mode = tk_cfg.get("mode", "draft")  # "draft" = inbox drafts, "direct" = auto post
+    direct = mode == "direct"
     size = os.path.getsize(path)
     ctx = _ssl_ctx()
 

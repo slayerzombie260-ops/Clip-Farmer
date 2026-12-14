@@ -23,8 +23,10 @@ dedupe:
 # redirect URI https://slayerzombie260-ops.github.io/Clip-Farmer/tiktok-callback.html
 # then `python run.py auth-tiktok`.
 tiktok:
-  enabled: false          # flip to true once credentials are in
-  privacy: SELF_ONLY      # SELF_ONLY (unaudited app) | PUBLIC_TO_EVERYONE (after audit)
+  enabled: true
+  mode: draft             # "draft" = upload to TikTok drafts, you tap to publish + tag CSI
+                          # "direct" = auto-post publicly with captions (after TikTok audit)
+  privacy: SELF_ONLY      # used only when mode: direct
   client_key: "sbaw8ygfkgbfafdvgq"       # SANDBOX keys (safe to commit; prod keys go in secrets)
   client_secret: "cwIsDdZIruwodu6gL7W0pOXo1VkhyNLX"
   refresh_token: ""       # or TT_REFRESH_TOKEN env / repo secret

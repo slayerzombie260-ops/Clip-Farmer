@@ -246,7 +246,8 @@ def release_one(upload_cfg, root, force=False):
             tiktok.post_video(root, path, f"{title}\n\n{description}")
             tt_status = " + TikTok"
             notifier.notify_tiktok(root.get("notify", {}),
-                                   f"posted to TikTok inbox: {os.path.basename(path)}")
+                                   f"draft ready in your TikTok inbox: {os.path.basename(path)}\n"
+                                   f"caption to paste: {title}")
         except Exception as e:
             print(f"  !! TikTok post failed: {e}")
             tt_status = " (TikTok FAILED)"
