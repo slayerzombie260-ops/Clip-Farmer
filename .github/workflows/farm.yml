@@ -1,8 +1,11 @@
 name: farm
-# Download new top clips, render verticals, stage them for release.
+# Stage new clips one hour before each release slot. Release slots are
+# 6:00 AM / 12:00 PM / 6:00 PM / 12:00 AM Caldwell, Idaho time (America/Boise).
+# 18:00, 00:00, 06:00, 12:00 UTC = 11 AM/5 PM/11 PM/5 AM MST — i.e. 1h before
+# each release slot (UTC offsets shift with DST; releases follow local time
+# via the slot guard in farmer/uploads.py).
 on:
   schedule:
-    # 06:00, 12:00, 18:00, 00:00 Mountain (UTC-7)
     - cron: "0 6,12,18,0 * * *"
   workflow_dispatch:          # manual "Run workflow" button
 concurrency:

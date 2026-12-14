@@ -10,7 +10,7 @@
 import datetime
 import json
 import os
-import random
+
 
 from .pipeline import _slug
 
@@ -72,15 +72,51 @@ def upload_short(service, path, title, description="", privacy="private"):
     raise RuntimeError("upload failed")
 
 
-_COOLDOWN_MIN_H = 4.0   # anti-spam pacing: next upload after 4-6h (randomized)
-_COOLDOWN_MAX_H = 6.0
+# Release schedule: fixed slots every 6 hours in Caldwell, Idaho local time
+# (America/Boise, handles MST/MDT automatically): 6:00 AM, 12:00 PM, 6:00 PM,
+# 12:00 AM. The hourly release workflow checks in; the slot guard below does
+# the pacing, so GitHub cron lag or hourly reruns can't double-upload.
+_RELEASE_HOURS = (0, 6, 12, 18)
+_TZ_NAME = "America/Boise"
 _META_LAST = "_last_upload"
 _META_NEXT = "_next_upload"
+
+
+def _boise_now():
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo(_TZ_NAME))
 
 
 def _ts(iso=None):
     return (datetime.datetime.now() if iso is None
             else datetime.datetime.fromisoformat(iso))
+
+
+def _next_slot(now):
+    """Datetime of the next release slot after `now` (Boise local)."""
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    for h in _RELEASE_HOURS:
+        s = day.replace(hour=h)
+        if s > now:
+            return s
+    return day + datetime.timedelta(days=1, hours=_RELEASE_HOURS[0])
+
+
+def _slot_check(meta):
+    """Return (allowed, reason) for uploading right now."""
+    now = _boise_now()
+    if now.hour not in _RELEASE_HOURS:
+        nxt = _next_slot(now)
+        return False, (f"outside release slot — uploads go out at 6AM/noon/6PM/midnight "
+                       f"Caldwell time; next: {nxt.strftime('%a %I:%M %p')} "
+                       f"({nxt.strftime('%I:%M %p').lstrip('0')} Caldwell)")
+    # same-slot repeat guard (e.g. hourly check lands twice in one slot window)
+    last = meta.get(_META_LAST)
+    if last:
+        last_dt = _ts(last)
+        if (now - last_dt).total_seconds() < 5.5 * 3600:
+            return False, "already uploaded in this slot"
+    return True, ""
 
 
 def _cooldown_left(meta):
@@ -143,7 +179,10 @@ def release_one(upload_cfg, root, force=False):
         for creator, cids in farm_state.items():
             for e in cids.values():
                 for p in e.get("paths") or e.get("clips") or []:
-                    meta_by_path[p] = {"title": e.get("title"), "game": e.get("game"), "creator": e.get("creator", creator)}
+                    if isinstance(p, list):
+                        p = p[0]  # legacy [path, hook] pair
+                    if isinstance(p, str):
+                        meta_by_path[p] = {"title": e.get("title"), "game": e.get("game"), "creator": e.get("creator", creator)}
 
     import glob
     files = sorted(glob.glob(os.path.join(root["out_dir"], "*", "*.mp4")))
@@ -158,9 +197,9 @@ def release_one(upload_cfg, root, force=False):
     if not pending:
         return "nothing pending — even the backfill found nothing new"
 
-    left = _cooldown_left(meta)
-    if left > 0 and not force:
-        return f"cooldown: next upload in {left:.1f}h"
+    ok, reason = _slot_check(meta)
+    if not ok and not force:
+        return reason
 
     path = pending[0]
     entry = meta_by_path.get(path) or ledger.get(path, {})
@@ -198,12 +237,14 @@ def release_one(upload_cfg, root, force=False):
                 pass
 
     ledger[path] = url
-    delay_h = random.uniform(_COOLDOWN_MIN_H, _COOLDOWN_MAX_H)
+    now = _boise_now()
+    nxt = _next_slot(now)
     ledger[_META_LAST] = _ts().isoformat(timespec="seconds")
-    ledger[_META_NEXT] = (_ts() + datetime.timedelta(hours=delay_h)).isoformat(timespec="seconds")
+    ledger[_META_NEXT] = nxt.isoformat(timespec="seconds")
     with open(state_p, "w") as f:
         json.dump(ledger, f, indent=2)
-    return f"uploaded {os.path.basename(path)} -> {url} (next release in {delay_h:.1f}h){tt_status}"
+    return (f"uploaded {os.path.basename(path)} -> {url} "
+            f"(next release: {nxt.strftime('%a %I:%M %p').lstrip('0')} Caldwell time){tt_status}")
 
 
 def upload_all_clips(cfg):

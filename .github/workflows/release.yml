@@ -1,6 +1,6 @@
 name: release
-# Check the release queue hourly; ships at most 1 Short per 4-6h (cooldown
-# logic in farmer/uploads.py keeps the pace even though this runs hourly).
+# Hourly check; the slot guard in farmer/uploads.py only allows uploads at
+# 6:00 AM / 12:00 PM / 6:00 PM / 12:00 AM Caldwell, Idaho time (America/Boise).
 on:
   schedule:
     - cron: "13 * * * *"
