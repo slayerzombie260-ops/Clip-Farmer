@@ -1,0 +1,22 @@
+name: status
+# On-demand queue report: tap "Run workflow" (GitHub app or website) and a
+# status text lands on your phone via ntfy ~20 seconds later.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: clip-farmer
+  cancel-in-progress: false
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Report status
+        run: python run.py status

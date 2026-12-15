@@ -12,7 +12,7 @@ import json
 import os
 
 
-from .pipeline import _slug
+from .pipeline import _relkey, _slug
 
 
 def _scopes():

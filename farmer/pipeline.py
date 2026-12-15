@@ -103,6 +103,16 @@ def _delete_download(work_dir, cid):
             os.unlink(p)
 
 
+def _relkey(p):
+    """Normalize a clip path to a repo-relative forward-slash key so the
+    ledger matches on any machine (Windows local, Linux cloud)."""
+    try:
+        r = os.path.relpath(p, os.getcwd())
+    except ValueError:
+        r = p
+    return r.replace("\\", "/")
+
+
 def _pending_paths(cfg):
     """Rendered clips that haven't been uploaded yet (the release queue)."""
     import glob
@@ -112,7 +122,7 @@ def _pending_paths(cfg):
         with open(ledger_p) as f:
             ledger = json.load(f)
     files = glob.glob(os.path.join(cfg["out_dir"], "*", "*.mp4"))
-    return [f for f in sorted(files) if f not in ledger]
+    return [f for f in sorted(files) if _relkey(f) not in ledger]
 
 
 def backfill_queue(cfg, min_pending=None, only_channel=None):

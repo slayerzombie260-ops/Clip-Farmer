@@ -32,6 +32,8 @@ def main():
 
     sub.add_parser("demo-tiktok", help="run the TikTok sandbox demo (for the review video)")
 
+    sub.add_parser("status", help="queue + next-release report (texted via ntfy)")
+
     up = sub.add_parser("upload")
     up.add_argument("--all", action="store_true",
                     help="bypass pacing and upload every pending clip at once")
@@ -78,6 +80,56 @@ def main():
         from farmer import uploads
         uploads.get_service(cfg["upload"])
         print("YouTube credentials saved.")
+    elif args.cmd == "demo-tiktok":
+        import demo_tiktok
+        demo_tiktok.main()
+    elif args.cmd == "status":
+        import glob as _g
+        import json as _json
+        import os as _os
+
+        from farmer import notifier, uploads
+        from farmer.pipeline import _relkey
+        root = cfg
+        now = uploads._boise_now()
+        nxt = uploads._next_slot(now)
+
+        state_p = _os.path.join(root["work_dir"], "upload_state.json")
+        ledger = {}
+        if _os.path.exists(state_p):
+            with open(state_p) as f:
+                ledger = _json.load(f)
+        last = ledger.get(uploads._META_LAST, "never")
+
+        farm_state_p = _os.path.join(root["work_dir"], "state.json")
+        hooks_by_path = {}
+        if _os.path.exists(farm_state_p):
+            with open(farm_state_p) as f:
+                fs = _json.load(f)
+            for creator, cids in fs.items():
+                for e in cids.values():
+                    for p in e.get("paths") or e.get("clips") or []:
+                        if isinstance(p, list):
+                            p = p[0]
+                        h = (e.get("hooks") or {}).get(p) if isinstance(e.get("hooks"), dict) else None
+                        if h:
+                            hooks_by_path[_relkey(p)] = h
+
+        from farmer import pipeline
+        pending = pipeline._pending_paths(root)
+        lines = [f"queue: {len(pending)} clip(s) ready"]
+        for p in pending[:3]:
+            creator = _os.path.basename(_os.path.dirname(p))
+            label = hooks_by_path.get(_relkey(p)) or _os.path.basename(p)[:40]
+            tag = " <- IN THE CHAMBER" if p == pending[0] else ""
+            lines.append(f"  {creator}: {label}{tag}")
+        if len(pending) > 3:
+            lines.append(f"  ...and {len(pending) - 3} more")
+        lines.append(f"next slot: {nxt.strftime('%a %I:%M %p').lstrip('0')} Caldwell")
+        lines.append(f"last upload: {last}")
+        msg = "Clip Farmer status — " + " | ".join(lines)
+        print(msg)
+        notifier.notify(root.get("notify", {}), msg)
     elif args.cmd == "demo-tiktok":
         import demo_tiktok
         demo_tiktok.main()
