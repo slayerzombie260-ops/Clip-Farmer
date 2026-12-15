@@ -30,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Install ffmpeg
+        run: "sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg"
+
       - name: Write credentials from secrets
         env:
           CLIENT_SECRETS: ${{ secrets.YT_CLIENT_SECRETS }}
