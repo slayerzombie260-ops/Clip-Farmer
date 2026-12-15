@@ -109,6 +109,7 @@ def main():
                 raise
             print(status)
             if status.startswith("uploaded"):
+                from farmer import pipeline
                 queued = len(pipeline._pending_paths(load_config()))
                 notifier.notify(cfg.get("notify", {}),
                                 f"Clip Farmer: {status} ({queued} left in queue)")
