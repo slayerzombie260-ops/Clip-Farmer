@@ -47,17 +47,17 @@ channels:
   - name: "CaseOh"
     url: "https://www.twitch.tv/caseoh_"        # 9.5M followers
     clips: 8
-    priority: 2
+    priority: 10                                # rank 3 of the top three
     period: LAST_MONTH
   - name: "Joe Bart"
     url: "https://www.twitch.tv/joe_bartolozzi" # Twitch channel -> top clips mode
     clips: 8                                    # how many top clips per run
-    priority: 2                                 # higher = picked before default(1) channels
+    priority: 30                                # rank 1: chamber picks this first
     period: LAST_MONTH                          # LAST_DAY|LAST_WEEK|LAST_MONTH|ALL_TIME
   - name: "Los Pollos TV"
     url: "https://www.twitch.tv/lospollostv"
     clips: 8
-    priority: 2
+    priority: 20                                # rank 2 of the top three
     period: LAST_MONTH
   - name: "Dr Donut"
     url: "https://www.twitch.tv/drdonutttttt"
