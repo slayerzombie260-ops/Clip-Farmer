@@ -50,15 +50,18 @@ def get_service(cfg, force=False):
     return build("youtube", "v3", credentials=creds)
 
 
-def upload_short(service, path, title, description="", privacy="private"):
+def upload_short(service, path, title, description="", privacy="private", tags=None):
     from googleapiclient.http import MediaFileUpload
 
+    snippet = {
+        "title": title[:100],
+        "description": description,
+        "categoryId": "24",  # Entertainment
+    }
+    if tags:
+        snippet["tags"] = [t[:50] for t in tags]  # YouTube caps tag length at 50 chars
     body = {
-        "snippet": {
-            "title": title[:100],
-            "description": description,
-            "categoryId": "24",  # Entertainment
-        },
+        "snippet": snippet,
         "status": {
             "privacyStatus": privacy,
             "selfDeclaredMadeForKids": False,
@@ -155,8 +158,8 @@ def _tag(word):
     return t if len(t) >= 3 and t not in _STOPWORDS else None
 
 
-def build_description(entry, creator, hook=None):
-    """Build a Short description with hashtags relevant to the clip."""
+def _tag_list(entry, creator):
+    """Shared tag pool for the description hashtags and the snippet tags field."""
     title = (entry.get("title") or "").strip()
     game = entry.get("game")
     tags = ["shorts", "clips", "viral", "funny", "funnymoments"]
@@ -169,6 +172,18 @@ def build_description(entry, creator, hook=None):
             tags.append(t)
         if len(tags) >= 12:
             break
+    return tags
+
+
+def build_tags(entry, creator):
+    """YouTube snippet tags (search metadata, invisible to viewers)."""
+    return _tag_list(entry, creator)
+
+
+def build_description(entry, creator, hook=None):
+    """Build a Short description with hashtags relevant to the clip."""
+    title = (entry.get("title") or "").strip()
+    tags = _tag_list(entry, creator)
     lines = []
     if hook:
         lines.append(f'{hook} - {creator}')
@@ -243,7 +258,9 @@ def release_one(upload_cfg, root, force=False):
     description = build_description(entry, creator, hook=hook)
 
     service = get_service(upload_cfg)
-    url = upload_short(service, path, title, description=description, privacy=root.get("upload", {}).get("privacy", "private"))
+    url = upload_short(service, path, title, description=description,
+                       privacy=root.get("upload", {}).get("privacy", "private"),
+                       tags=build_tags(entry, creator))
 
     # mirror to TikTok if configured (same clip, same caption)
     tt_status = ""
