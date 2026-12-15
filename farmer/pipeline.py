@@ -29,6 +29,38 @@ def _slug(s):
     return slug[:60]
 
 
+def _collab_matches(text, cfg, own_name):
+    """Return other pool streamers mentioned in `text` (clip titles, stream
+    audio, VOD titles). Collab clips pull two fanbases at once, so they get
+    selection priority and cross-creator tags."""
+    if not text:
+        return []
+    t = text.lower()
+    out = []
+    for ch in cfg["channels"]:
+        name = ch["name"]
+        if name == own_name:
+            continue
+        variants = [name.lower(), name.lower().replace(" ", "")]
+        slug = ch.get("url", "").rstrip("/").split("/")[-1].lower()
+        if slug:
+            variants.append(slug)
+        variants += [a.lower() for a in ch.get("aliases", [])]
+        words = name.lower().split()
+        if len(words) > 2:  # "Los Pollos TV" -> also match "los pollos"/"lospollos"
+            variants.append(" ".join(words[:2]))
+            variants.append("".join(words[:2]))
+        for variant in variants:
+            if variant and variant in t and name not in out:
+                out.append(name)
+    return out
+
+
+def _collab_from_words(words, cfg, own_name):
+    """Collab detection from clip transcript words."""
+    return _collab_matches(" ".join(w["word"] for w in words or []), cfg, own_name)
+
+
 def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
     """Cut one highlight, dedupe-check it, transcribe, caption, render.
 
@@ -83,15 +115,16 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
     shutil.rmtree(work, ignore_errors=True)
     if ass_path and os.path.exists(ass_path):
         os.unlink(ass_path)
-    return out_path, hook
+    return out_path, hook, _collab_from_words(words, cfg, creator)
 
 
-def _mark_done(state, work_dir, name, cid, c, made, hooks=None):
+def _mark_done(state, work_dir, name, cid, c, made, hooks=None, collab=None):
     state.setdefault(name, {})[cid] = {
         "title": c["title"], "clips": made,
         "game": c.get("game"), "creator": name,
         "paths": made,
         "hooks": hooks or {},
+        "collab": collab or [],
     }
     _save_state(work_dir, state)
 
@@ -162,6 +195,8 @@ def backfill_queue(cfg, min_pending=None, only_channel=None):
                 print(f"  !! backfill list failed for {name} ({period}): {e}")
                 continue
             unseen = [c for c in items if str(c["id"]) not in state.get(name, {})]
+            # collab clips (pool streamers mentioned in the title) jump the line
+            unseen.sort(key=lambda c: -len(_collab_matches(c.get("title"), cfg, name)))
             for c in unseen:
                 if need <= 0:
                     break
@@ -173,11 +208,13 @@ def backfill_queue(cfg, min_pending=None, only_channel=None):
                         vod_path, c.get("duration"), clip_length=cfg["clip_length"],
                         n_clips=1, min_gap=1)
                     for i, hl in enumerate(spots):
-                        out = process_clip(vod_path, hl, name, cid, i, cfg, cfg["out_dir"])
+                        out, _hook, _collab = process_clip(vod_path, hl, name, cid, i, cfg, cfg["out_dir"])
+                        if not out:
+                            continue
                         made.append(out)
                         need -= 1
                         print(f"      -> {out}")
-                    _mark_done(state, work_dir, name, cid, c, made[-1:])
+                    _mark_done(state, work_dir, name, cid, c, made[-1:], collab=_collab if spots else None)
                 except Exception as e:
                     print(f"  !! backfill failed on {cid}: {e}")
                 finally:
@@ -225,18 +262,21 @@ def farm_clips(cfg, only_channel=None):
                 spots = highlights.find_highlights(
                     vod_path, c.get("duration"), clip_length=cfg["clip_length"],
                     n_clips=1, min_gap=1)
-                made, hooks = [], {}
+                made, hooks, collabs = [], {}, {}
                 for i, hl in enumerate(spots):
-                    out, hook = process_clip(vod_path, hl, name, cid, i, cfg, out_dir)
+                    out, hook, collab = process_clip(vod_path, hl, name, cid, i, cfg, out_dir)
                     if not out:
                         continue
                     made.append(out)
                     results.append(out)
                     if hook:
                         hooks[out] = hook
+                    if collab:
+                        collabs[out] = collab
                     print(f"      -> {out}")
                 if made:
-                    _mark_done(state, work_dir, name, cid, c, made, hooks)
+                    _mark_done(state, work_dir, name, cid, c, made, hooks,
+                               collab=next(iter(collabs.values()), None))
                 else:
                     state.setdefault(name, {})[cid] = {
                         "title": c["title"], "clips": [], "skipped": "duplicate"}
@@ -289,7 +329,7 @@ def farm(cfg, only_channel=None):
                 )
                 made, hooks = [], {}
                 for i, hl in enumerate(spots):
-                    out, hook = process_clip(vod_path, hl, name, vid, i, cfg, out_dir)
+                    out, hook, collab = process_clip(vod_path, hl, name, vid, i, cfg, out_dir)
                     if not out:
                         continue
                     made.append(out)
@@ -298,7 +338,8 @@ def farm(cfg, only_channel=None):
                         hooks[out] = hook
                     print(f"      clip {i}: {out}")
                 if made:
-                    _mark_done(state, work_dir, name, vid, v, made, hooks)
+                    _mark_done(state, work_dir, name, vid, v, made, hooks,
+                               collab=collab)
                 else:
                     state.setdefault(name, {})[vid] = {"title": v["title"], "clips": []}
                     _save_state(work_dir, state)

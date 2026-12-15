@@ -43,6 +43,7 @@ channels:
   - name: "StableRonaldo"
     url: "https://www.twitch.tv/stableronaldo"  # 5.5M followers
     clips: 8
+    aliases: ["ronaldo"]  # fans call him this; collab detection matches it
     period: LAST_MONTH
   - name: "CaseOh"
     url: "https://www.twitch.tv/caseoh_"        # 9.5M followers

@@ -162,15 +162,19 @@ def _tag_list(entry, creator):
     """Shared tag pool for the description hashtags and the snippet tags field."""
     title = (entry.get("title") or "").strip()
     game = entry.get("game")
+    collab = entry.get("collab") or []
     tags = ["shorts", "clips", "viral", "funny", "funnymoments"]
-    for t in (_tag(creator), _tag(game) if game else None):
+    for t in (_tag(creator), *( _tag(n) for n in collab )):
+        if t and t not in tags:
+            tags.append(t)
+    for t in (_tag(game) if game else None,):
         if t and t not in tags:
             tags.append(t)
     for w in title.split():
         t = _tag(w)
         if t and t not in tags:
             tags.append(t)
-        if len(tags) >= 12:
+        if len(tags) >= 15:
             break
     return tags
 
@@ -185,10 +189,13 @@ def build_description(entry, creator, hook=None):
     title = (entry.get("title") or "").strip()
     tags = _tag_list(entry, creator)
     lines = []
+    collab = entry.get("collab") or []
     if hook:
-        lines.append(f'{hook} - {creator}')
+        lines.append(f'{hook} - {creator}' + (f" ft. {' & '.join(collab)}" if collab else ""))
     elif title:
         lines.append(title)
+    if collab and not hook:
+        lines.append(f"ft. {' & '.join(collab)}")
     lines.append(f"{creator} best moments! Watch till the end")
     lines.append("")
     lines.append(" ".join("#" + t for t in tags))
