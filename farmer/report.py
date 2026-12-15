@@ -66,26 +66,28 @@ def build_report(cfg, days=7):
         return (f"[Report] no uploads in the last {days} days", True)
 
     ya = _analytics_service(up)
-    try:
-        stats = ya.reports().query(
-            ids="channel==MINE",
-            startDate=start,
-            endDate=end,
-            metrics="views,averageViewPercentage",
-            dimensions="video",
-            sort="-views",
-        ).execute()
-    except Exception as e:
-        if "insufficient" in str(e).lower():
-            return ("[Report] token missing analytics scope — run 'python run.py "
-                    "auth-youtube' once, then update the YT_TOKEN secret", False)
-        raise
-    rows = {r[0]: (r[1], r[2]) for r in stats.get("rows", [])}
-
+    # NOTE: bulk dimensions=video queries return 400 for this channel, so we
+    # query each video individually with filters=video==ID (small N, fine).
     scored = []
+    scope_err = None
     for title, vid in vids:
-        views, avg_pct = rows.get(vid, (0, 0.0))
+        try:
+            r = ya.reports().query(
+                ids="channel==MINE", startDate=start, endDate=end,
+                metrics="views,averageViewPercentage",
+                filters=f"video=={vid}",
+            ).execute()
+            rows = r.get("rows", [])
+            views, avg_pct = (rows[0][0], rows[0][1]) if rows else (0, 0.0)
+        except Exception as e:
+            if "insufficient" in str(e).lower():
+                scope_err = e
+                break
+            views, avg_pct = 0, 0.0  # stats not processed yet for this video
         scored.append((title, vid, views, avg_pct))
+    if scope_err:
+        return ("[Report] token missing analytics scope — run 'python run.py "
+                "auth-youtube --force' once, then update the YT_TOKEN secret", False)
     total_views = sum(s[2] for s in scored)
     best_ret = max(scored, key=lambda s: s[3])
     worst_ret = min(scored, key=lambda s: s[3])
