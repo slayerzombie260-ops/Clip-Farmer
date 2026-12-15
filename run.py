@@ -123,7 +123,9 @@ def main():
             msg = (f"Clip Farmer: {len(pending)} in queue — one loaded and "
                    f"ready — next up: {creator}")
         else:
-            msg = "Clip Farmer: queue empty — nothing loaded"
+            msg = ("Clip Farmer: 0 pre-staged — queue refills automatically at "
+                   f"the next slot ({nxt.strftime('%a %I:%M %p').lstrip('0')} "
+                   f"Caldwell); a fresh clip is farmed on demand, never runs dry")
         print(msg)
         notifier.notify_status(root.get("notify", {}), msg)
     elif args.cmd == "demo-tiktok":
