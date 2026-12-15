@@ -119,3 +119,9 @@ def notify_tiktok(cfg, message):
     """TikTok-specific notification, routed to its own ntfy topic if set."""
     t_cfg = cfg.get("tiktok_topic") or cfg.get("ntfy", {}).get("tiktok_topic")
     return notify(cfg, f"[TikTok] {message}", topic=t_cfg)
+
+
+def notify_status(cfg, message):
+    """On-demand status reports, routed to their own ntfy topic if set."""
+    s_cfg = cfg.get("status_topic") or cfg.get("ntfy", {}).get("status_topic")
+    return notify(cfg, message, topic=s_cfg)

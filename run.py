@@ -117,19 +117,15 @@ def main():
 
         from farmer import pipeline
         pending = pipeline._pending_paths(root)
-        lines = [f"queue: {len(pending)} clip(s) ready"]
-        for p in pending[:3]:
+        if pending:
+            p = pending[0]
             creator = _os.path.basename(_os.path.dirname(p))
-            label = hooks_by_path.get(_relkey(p)) or _os.path.basename(p)[:40]
-            tag = " <- IN THE CHAMBER" if p == pending[0] else ""
-            lines.append(f"  {creator}: {label}{tag}")
-        if len(pending) > 3:
-            lines.append(f"  ...and {len(pending) - 3} more")
-        lines.append(f"next slot: {nxt.strftime('%a %I:%M %p').lstrip('0')} Caldwell")
-        lines.append(f"last upload: {last}")
-        msg = "Clip Farmer status — " + " | ".join(lines)
+            msg = (f"Clip Farmer: {len(pending)} in queue — one loaded and "
+                   f"ready — next up: {creator}")
+        else:
+            msg = "Clip Farmer: queue empty — nothing loaded"
         print(msg)
-        notifier.notify(root.get("notify", {}), msg)
+        notifier.notify_status(root.get("notify", {}), msg)
     elif args.cmd == "demo-tiktok":
         import demo_tiktok
         demo_tiktok.main()
