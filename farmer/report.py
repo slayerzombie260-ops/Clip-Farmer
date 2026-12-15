@@ -1,0 +1,108 @@
+"""Weekly retention report.
+
+Pulls the past 7 days of uploads from the channel, fetches per-video views
+and average view percentage from the YouTube Analytics API, and texts a
+top/bottom scoreboard via ntfy. Runs Sundays (report.yml) and on demand:
+    python run.py report
+"""
+import datetime
+import os
+
+from .uploads import _scopes
+
+
+def _analytics_service(cfg):
+    from googleapiclient.discovery import build
+    from google.oauth2.credentials import Credentials
+
+    creds = Credentials.from_authorized_user_file(cfg["token"], _scopes())
+    return build("youtubeAnalytics", "v2", credentials=creds)
+
+
+def _titles(cfg, video_ids):
+    from .uploads import get_service
+    if not video_ids:
+        return {}
+    yt = get_service(cfg)
+    out = {}
+    for i in range(0, len(video_ids), 50):
+        chunk = video_ids[i:i + 50]
+        resp = yt.videos().list(part="snippet", id=",".join(chunk)).execute()
+        for v in resp.get("items", []):
+            out[v["id"]] = v["snippet"]["title"]
+    return out
+
+
+def build_report(cfg, days=7):
+    """Return (message, ok). ok=False means auth/scope trouble."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    start = (now - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
+    end = now.strftime("%Y-%m-%d")
+
+    from .uploads import get_service
+    up = cfg["upload"]
+    yt = get_service(up)
+
+    # last `days` days of the channel's uploads
+    me = yt.channels().list(part="contentDetails,snippet", mine=True).execute()
+    chans = me.get("items", [])
+    if not chans:
+        return ("[Report] could not read channel — token may be stale", False)
+    uploads_pl = chans[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    vids, page = [], None
+    while True:
+        kw = {"part": "snippet,contentDetails", "playlistId": uploads_pl, "maxResults": 50}
+        if page:
+            kw["pageToken"] = page
+        resp = yt.playlistItems().list(**kw).execute()
+        for it in resp.get("items", []):
+            sn = it["snippet"]
+            if sn["publishedAt"][:10] >= start:
+                vids.append((sn["title"], it["contentDetails"]["videoId"]))
+        page = resp.get("nextPageToken")
+        if not page:
+            break
+    if not vids:
+        return (f"[Report] no uploads in the last {days} days", True)
+
+    ya = _analytics_service(up)
+    try:
+        stats = ya.reports().query(
+            ids="channel==MINE",
+            startDate=start,
+            endDate=end,
+            metrics="views,averageViewPercentage",
+            dimensions="video",
+            sort="-views",
+        ).execute()
+    except Exception as e:
+        if "insufficient" in str(e).lower():
+            return ("[Report] token missing analytics scope — run 'python run.py "
+                    "auth-youtube' once, then update the YT_TOKEN secret", False)
+        raise
+    rows = {r[0]: (r[1], r[2]) for r in stats.get("rows", [])}
+
+    scored = []
+    for title, vid in vids:
+        views, avg_pct = rows.get(vid, (0, 0.0))
+        scored.append((title, vid, views, avg_pct))
+    total_views = sum(s[2] for s in scored)
+    best_ret = max(scored, key=lambda s: s[3])
+    worst_ret = min(scored, key=lambda s: s[3])
+    top_view = max(scored, key=lambda s: s[2])
+
+    L = [
+        f"[Report] last {days} days: {len(scored)} uploads, {total_views} views",
+        f"top views: {top_view[0][:50]} ({top_view[2]})",
+        f"best retention: {best_ret[0][:50]} ({best_ret[3]:.0f}% avg watched)",
+        f"worst retention: {worst_ret[0][:50]} ({worst_ret[3]:.0f}% — consider dropping this style)",
+    ]
+    return ("\n".join(L), True)
+
+
+def run(cfg):
+    from . import notifier
+    msg, ok = build_report(cfg)
+    print(msg)
+    notifier.notify_report(cfg.get("notify", {}), msg)
+    return ok

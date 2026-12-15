@@ -34,6 +34,8 @@ def main():
 
     sub.add_parser("status", help="queue + next-release report (texted via ntfy)")
 
+    sub.add_parser("report", help="weekly retention scoreboard (texted via ntfy)")
+
     up = sub.add_parser("upload")
     up.add_argument("--all", action="store_true",
                     help="bypass pacing and upload every pending clip at once")
@@ -128,6 +130,9 @@ def main():
                    f"Caldwell); a fresh clip is farmed on demand, never runs dry")
         print(msg)
         notifier.notify_status(root.get("notify", {}), msg)
+    elif args.cmd == "report":
+        from farmer import report
+        report.run(cfg)
     elif args.cmd == "demo-tiktok":
         import demo_tiktok
         demo_tiktok.main()

@@ -86,7 +86,8 @@ def build_ass(words, out_path, max_words=4, position="bottom",
 
     if hook_text:
         hook = _escape(hook_text).upper()
-        hook_end = (clip_end or clip_start + 5.0) - clip_start
+        dur = (clip_end or clip_start + 5.0) - clip_start
+        hook_end = min(3.0, max(1.0, dur))  # burn the hook for the first 3s only
         lines.append(
             f"Dialogue: 1,{_ts(0)},{_ts(hook_end)},Hook,,0,0,0,,"
             f"{{\\fad(150,150)}}{hook}"

@@ -125,3 +125,9 @@ def notify_status(cfg, message):
     """On-demand status reports, routed to their own ntfy topic if set."""
     s_cfg = cfg.get("status_topic") or cfg.get("ntfy", {}).get("status_topic")
     return notify(cfg, message, topic=s_cfg)
+
+
+def notify_report(cfg, message):
+    """Weekly retention report, routed to its own ntfy topic if set."""
+    r_cfg = cfg.get("report_topic") or cfg.get("ntfy", {}).get("report_topic")
+    return notify(cfg, message, topic=r_cfg)  # report messages already carry the [Report] prefix

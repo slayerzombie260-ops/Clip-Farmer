@@ -94,6 +94,7 @@ notify:
     topic: "clip-farmer-k7x2m9q4"  # YouTube + farm messages
     tiktok_topic: "clip-farmer-tiktok-k7x2m9q4"  # TikTok-only messages (subscribe separately)
     status_topic: "clip-farmer-status-k7x2m9q4"  # on-demand queue reports (subscribe separately)
+    report_topic: "clip-farmer-report-k7x2m9q4"  # weekly Sunday retention report (subscribe separately)
   sent:
     from_number: ""
     to_number: ""     # your phone, e.g. "+15551234567"
