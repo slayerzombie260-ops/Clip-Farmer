@@ -23,7 +23,10 @@ def _scopes():
     ]
 
 
-def get_service(cfg, force=False):
+def get_service(cfg, force=False, allow_browser=True):
+    """YouTube API client. On headless runners (GitHub Actions) use
+    allow_browser=False: a missing/invalid token then fails with a clear
+    message instead of trying to open a browser that cannot exist."""
     from googleapiclient.discovery import build
     from google_auth_oauthlib.flow import InstalledAppFlow
     from google.oauth2.credentials import Credentials
@@ -42,9 +45,13 @@ def get_service(cfg, force=False):
         if creds and creds.expired and creds.refresh_token:
             from google.auth.transport.requests import Request
             creds.refresh(Request())
-        else:
+        elif allow_browser:
             flow = InstalledAppFlow.from_client_secrets_file(secrets, _scopes())
             creds = flow.run_local_server(port=0)
+        else:
+            raise RuntimeError(
+                "YouTube credentials missing or invalid on this runner — "
+                "re-copy token.json into the YT_TOKEN GitHub secret")
         with open(token, "w", encoding="utf-8") as f:
             f.write(creds.to_json())
     return build("youtube", "v3", credentials=creds)
@@ -264,7 +271,7 @@ def release_one(upload_cfg, root, force=False):
         title = root.get("title_template", "{creator} BEST MOMENTS #shorts").format(creator=creator)
     description = build_description(entry, creator, hook=hook)
 
-    service = get_service(upload_cfg)
+    service = get_service(upload_cfg, allow_browser=False)
     url = upload_short(service, path, title, description=description,
                        privacy=root.get("upload", {}).get("privacy", "private"),
                        tags=build_tags(entry, creator))

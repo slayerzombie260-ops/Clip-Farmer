@@ -5,6 +5,11 @@ on:
   schedule:
     - cron: "13 * * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Upload now, ignoring the 6-hour slot guard (verification/testing)"
+        type: boolean
+        default: false
 permissions:
   contents: write   # Persist state step pushes ledger/clips back to the repo
 concurrency:
@@ -39,7 +44,7 @@ jobs:
           TT_CLIENT_KEY: ${{ secrets.TT_CLIENT_KEY }}
           TT_CLIENT_SECRET: ${{ secrets.TT_CLIENT_SECRET }}
           TT_REFRESH_TOKEN: ${{ secrets.TT_REFRESH_TOKEN }}
-        run: python run.py upload
+        run: python run.py upload ${{ inputs.force == true && '--force' || '' }}
 
       - name: Notify on failure
         if: failure()

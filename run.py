@@ -39,6 +39,8 @@ def main():
     sub.add_parser("report", help="weekly retention scoreboard (texted via ntfy)")
 
     up = sub.add_parser("upload")
+    up.add_argument("--force", action="store_true",
+                    help="upload even outside a release slot (for manual verification)")
     up.add_argument("--all", action="store_true",
                     help="bypass pacing and upload every pending clip at once")
     up.add_argument("--force", action="store_true",
