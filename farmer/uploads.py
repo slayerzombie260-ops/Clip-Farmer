@@ -33,7 +33,9 @@ def get_service(cfg, force=False):
     creds = None
     if not force and os.path.exists(token) and os.path.getsize(token) > 0:
         try:
-            creds = Credentials.from_authorized_user_file(token, _scopes())
+            # load with the token's OWN scopes: requesting scopes the user never
+            # consented to makes Google reject the refresh with invalid_scope
+            creds = Credentials.from_authorized_user_file(token)
         except Exception:
             creds = None  # corrupt/stale token -> re-auth
     if not creds or not creds.valid:

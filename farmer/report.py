@@ -15,7 +15,7 @@ def _analytics_service(cfg):
     from googleapiclient.discovery import build
     from google.oauth2.credentials import Credentials
 
-    creds = Credentials.from_authorized_user_file(cfg["token"], _scopes())
+    creds = Credentials.from_authorized_user_file(cfg["token"])  # token's own scopes
     return build("youtubeAnalytics", "v2", credentials=creds)
 
 
