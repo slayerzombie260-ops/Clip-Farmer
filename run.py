@@ -43,8 +43,6 @@ def main():
                     help="upload even outside a release slot (for manual verification)")
     up.add_argument("--all", action="store_true",
                     help="bypass pacing and upload every pending clip at once")
-    up.add_argument("--force", action="store_true",
-                    help="upload the next clip now, ignoring the cooldown")
     up.add_argument("--notify", action="store_true", help="text when batch is done")
 
     args = ap.parse_args()
