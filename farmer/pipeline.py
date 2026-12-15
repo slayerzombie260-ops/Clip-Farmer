@@ -132,7 +132,8 @@ def backfill_queue(cfg, min_pending=None, only_channel=None):
     state = _load_state(work_dir)
     hooks = {}
 
-    for ch in cfg["channels"]:
+    # higher-priority channels get first pick at the queue
+    for ch in sorted(cfg["channels"], key=lambda c: -c.get("priority", 1)):
         name = ch["name"]
         if only_channel and only_channel.lower() not in name.lower():
             continue
@@ -185,7 +186,9 @@ def farm_clips(cfg, only_channel=None):
     work_dir = cfg["work_dir"]
     state = _load_state(work_dir)
 
-    for ch in cfg["channels"]:
+    # higher-priority channels get farmed first (and their clips land earlier
+    # in the release queue)
+    for ch in sorted(cfg["channels"], key=lambda c: -c.get("priority", 1)):
         name = ch["name"]
         if only_channel and only_channel.lower() not in name.lower():
             continue
