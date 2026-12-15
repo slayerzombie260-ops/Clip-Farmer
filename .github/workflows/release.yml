@@ -35,6 +35,10 @@ jobs:
           printf '%s' "$TOKEN" > token.json
 
       - name: Release next clip if cooldown elapsed
+        env:
+          TT_CLIENT_KEY: ${{ secrets.TT_CLIENT_KEY }}
+          TT_CLIENT_SECRET: ${{ secrets.TT_CLIENT_SECRET }}
+          TT_REFRESH_TOKEN: ${{ secrets.TT_REFRESH_TOKEN }}
         run: python run.py upload
 
       - name: Notify on failure
