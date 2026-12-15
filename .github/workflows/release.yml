@@ -5,6 +5,8 @@ on:
   schedule:
     - cron: "13 * * * *"
   workflow_dispatch:
+permissions:
+  contents: write   # Persist state step pushes ledger/clips back to the repo
 concurrency:
   group: clip-farmer
   cancel-in-progress: false
