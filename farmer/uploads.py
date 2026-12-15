@@ -23,7 +23,7 @@ def _scopes():
     ]
 
 
-def get_service(cfg):
+def get_service(cfg, force=False):
     from googleapiclient.discovery import build
     from google_auth_oauthlib.flow import InstalledAppFlow
     from google.oauth2.credentials import Credentials
@@ -31,7 +31,7 @@ def get_service(cfg):
     secrets = cfg["client_secrets"]
     token = cfg["token"]
     creds = None
-    if os.path.exists(token) and os.path.getsize(token) > 0:
+    if not force and os.path.exists(token) and os.path.getsize(token) > 0:
         try:
             creds = Credentials.from_authorized_user_file(token, _scopes())
         except Exception:

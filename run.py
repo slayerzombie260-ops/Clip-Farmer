@@ -26,6 +26,8 @@ def main():
     tops = sub.add_parser("clips")
     tops.add_argument("--channel", default=None)
 
+    ap.add_argument("--force", action="store_true",
+                    help="auth-youtube only: ignore the existing token and re-run OAuth")
     sub.add_parser("auth-youtube")
 
     sub.add_parser("auth-tiktok")
@@ -80,7 +82,7 @@ def main():
                             f"Clip Farmer: no new clips found (queue still has {queued} staged).")
     elif args.cmd == "auth-youtube":
         from farmer import uploads
-        uploads.get_service(cfg["upload"])
+        uploads.get_service(cfg["upload"], force=args.force)
         print("YouTube credentials saved.")
     elif args.cmd == "demo-tiktok":
         import demo_tiktok
