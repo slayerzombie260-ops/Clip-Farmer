@@ -207,23 +207,27 @@ def release_one(upload_cfg, root, force=False):
                     if isinstance(p, list):
                         p = p[0]  # legacy [path, hook] pair
                     if isinstance(p, str):
-                        meta_by_path[p] = {"title": e.get("title"), "game": e.get("game"), "creator": e.get("creator", creator)}
+                        meta_by_path[_relkey(p)] = {"title": e.get("title"), "game": e.get("game"), "creator": e.get("creator", creator)}
 
     import glob
     files = sorted(glob.glob(os.path.join(root["out_dir"], "*", "*.mp4")))
-    pending = [p for p in files if p not in ledger]
+    pending = [p for p in files if _relkey(p) not in ledger]
     if not pending:
         # queue empty: go back through older viral clips before giving up
         print("queue empty -> backfilling from older top clips...")
         backfill_queue(root, min_pending=1)
         import glob as _g
         files = sorted(_g.glob(os.path.join(root["out_dir"], "*", "*.mp4")))
-        pending = [p for p in files if p not in ledger]
+        pending = [p for p in files if _relkey(p) not in ledger]
     if not pending:
         return "nothing pending — even the backfill found nothing new"
 
+    # the chamber always loads the highest-priority creator's clip first
+    prio_by_slug = {_slug(ch["name"]): ch.get("priority", 1) for ch in root["channels"]}
+    pending.sort(key=lambda p: -prio_by_slug.get(os.path.basename(os.path.dirname(p)), 1))
+
     path = pending[0]
-    entry = meta_by_path.get(path) or ledger.get(path, {})
+    entry = meta_by_path.get(_relkey(path)) or ledger.get(_relkey(path), {})
     name_map = {_slug(ch["name"]): ch["name"] for ch in root["channels"]}
     folder = os.path.basename(os.path.dirname(path))
     creator = entry.get("creator") or name_map.get(folder, folder)
@@ -258,7 +262,7 @@ def release_one(upload_cfg, root, force=False):
             except Exception:
                 pass
 
-    ledger[path] = url
+    ledger[_relkey(path)] = url
     now = _boise_now()
     nxt = _next_slot(now)
     ledger[_META_LAST] = _ts().isoformat(timespec="seconds")
