@@ -141,12 +141,20 @@ def _slot_check(meta):
         return False, (f"outside release slot — uploads go out at 6AM/noon/6PM/midnight "
                        f"Caldwell time; next: {nxt.strftime('%a %I:%M %p')} "
                        f"({nxt.strftime('%I:%M %p').lstrip('0')} Caldwell)")
-    # same-slot repeat guard (covers the slot hour + retry hour)
+    # same-slot repeat guard: block only if the last upload already happened
+    # inside THIS slot's window (slot hour + retry hour). Uploads from other
+    # windows — including forced manual tests — never suppress a slot.
     last = meta.get(_META_LAST)
     if last:
-        last_u = _ts(last)
-        if (now_u - last_u).total_seconds() < 5.0 * 3600:
-            return False, "already uploaded in this slot"
+        # _META_LAST is written as UTC-naive (_ts().isoformat()); parse directly
+        last_u = datetime.datetime.fromisoformat(last)
+        last_local = last_u.replace(tzinfo=datetime.timezone.utc).astimezone(now.tzinfo)
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        for h in _RELEASE_HOURS:
+            w0 = day.replace(hour=h)
+            w1 = w0 + datetime.timedelta(hours=2)
+            if w0 <= now < w1 and w0 <= last_local < w1:
+                return False, "already uploaded in this slot"
     return True, ""
 
 
