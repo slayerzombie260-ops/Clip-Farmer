@@ -16,7 +16,7 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Pop,Impact,92,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,2,0,1,7,0,{align},60,60,220,1
+Style: Pop,Impact,92,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,2,0,1,7,0,{align},60,60,{popmv},1
 Style: Hook,Impact,64,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,1,0,1,6,0,8,60,60,200,1
 
 [Events]
@@ -75,14 +75,28 @@ def _escape(text):
     return text.replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
+_FILLERS = {"um", "uh", "uhh", "umm", "er", "ah", "hmm", "mmm", "mhm"}
+
+
+def _visible_words(chunk):
+    """Drop filler words (um/uh/...) — they read badly on screen."""
+    import re
+    out = []
+    for w in chunk:
+        tok = re.sub(r"[^\w']", "", w["word"]).lower()
+        if tok not in _FILLERS:
+            out.append(w)
+    return out
+
+
 def build_ass(words, out_path, max_words=4, position="bottom",
-              clip_start=0.0, clip_end=None, hook_text=None):
+              clip_start=0.0, clip_end=None, hook_text=None, margin_v=220):
     """Write styled captions covering [clip_start, clip_end] to out_path.
 
     Timestamps in `words` are absolute (source VOD time); they are shifted so
     the .ass file starts at 0 for the rendered clip.
     """
-    lines = [_HEADER.format(align=_ALIGNMENT.get(position, 2))]
+    lines = [_HEADER.format(align=_ALIGNMENT.get(position, 2), popmv=margin_v)]
 
     if hook_text:
         hook = _escape(hook_text).upper()
@@ -93,10 +107,20 @@ def build_ass(words, out_path, max_words=4, position="bottom",
             f"{{\\fad(150,150)}}{hook}"
         )
 
-    for chunk in _chunk_words(words, max_words=max_words):
+    chunks = _chunk_words(words, max_words=max_words)
+    clip_dur = (clip_end or clip_start + 5.0) - clip_start
+    filler_free = [c for c in (_visible_words(ch) for ch in chunks) if c]
+    for ci, chunk in enumerate(filler_free):
+        # hold each phrase until the next one starts (no gaps where captions vanish)
+        next_start = chunks[ci + 1][0]["start"] if ci + 1 < len(chunks) else None
+        hold_end = min(clip_dur, (next_start - clip_start) if next_start
+                       else max(clip_dur, chunk[-1]["end"] - clip_start))
         for i, w in enumerate(chunk):
             start = max(0.0, w["start"] - clip_start)
-            end = max(start + 0.05, w["end"] - clip_start)
+            if i + 1 < len(chunk):
+                end = max(start + 0.05, chunk[i + 1]["start"] - clip_start)
+            else:
+                end = max(start + 0.05, hold_end)  # phrase holds until the next one
             parts = []
             for j, other in enumerate(chunk):
                 token = _escape(other["word"]).upper()

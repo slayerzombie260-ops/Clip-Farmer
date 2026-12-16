@@ -90,24 +90,38 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
 
     hook_text = hook or f"{creator} BEST MOMENTS" if cfg.get("hook_text", True) else None
     if words:
+        # stacked layout: captions ride the seam between cam and game bands
+        mv = render.GAME_H - 60 if face_box else 220
         ass_path = captions.build_ass(
             words,
             os.path.join(os.path.dirname(vod_path), f"{video_id}_clip{idx}.ass"),
             max_words=clip_cfg.get("max_words", 4),
             position=clip_cfg.get("position", "bottom"),
-            clip_start=hl["start"], clip_end=hl["end"],
-            hook_text=hook_text,
+            clip_start=0.0,  # transcript times are already clip-relative
+            clip_end=hl["end"] - hl["start"],
+            hook_text=hook_text, margin_v=mv,
         )
 
     out_path = os.path.join(out_dir, _slug(creator), f"{video_id}_clip{idx}.mp4")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
+    # stacked layout (facecam strip + gameplay strip) only when there is real
+    # gameplay on screen; talking/IRL streams get the classic camera crop
+    _no_gameplay = ("just chatting", "irl", "music", "chatting", "podcast")
+    game_name = (hl.get("game") if isinstance(hl, dict) else None) or ""
+    stacked_wanted = bool(game_name) and not any(k in game_name.lower() for k in _no_gameplay)
+
     x_center = None
+    face_box = None
     if cfg.get("smart_render", {}).get("face_tracking", True):
         x_center = smartcrop.detect_face_x(vod_path, hl["start"], hl["end"])
+        if stacked_wanted:
+            face_box = smartcrop.detect_face_box(vod_path, hl["start"], hl["end"])
     render.render_clip(vod_path, hl["start"], hl["end"], out_path,
                        ass_path=ass_path, x_center=x_center,
-                       loudnorm=cfg.get("smart_render", {}).get("loudnorm", True))
+                       loudnorm=cfg.get("smart_render", {}).get("loudnorm", True),
+                       layout="stacked" if face_box else "camera",
+                       face_box=face_box)
     if dd_cfg.get("enabled", True):
         dedupe.store(env, f"{video_id}_{idx}", cfg["work_dir"],
                      {"creator": creator, "hook": hook})
@@ -207,6 +221,8 @@ def backfill_queue(cfg, min_pending=None, only_channel=None):
                     spots = highlights.find_highlights(
                         vod_path, c.get("duration"), clip_length=cfg["clip_length"],
                         n_clips=1, min_gap=1)
+                    for hl in spots:
+                        hl["game"] = c.get("game")
                     for i, hl in enumerate(spots):
                         out, _hook, _collab = process_clip(vod_path, hl, name, cid, i, cfg, cfg["out_dir"])
                         if not out:
@@ -262,6 +278,8 @@ def farm_clips(cfg, only_channel=None):
                 spots = highlights.find_highlights(
                     vod_path, c.get("duration"), clip_length=cfg["clip_length"],
                     n_clips=1, min_gap=1)
+                for hl in spots:
+                    hl["game"] = c.get("game")
                 made, hooks, collabs = [], {}, {}
                 for i, hl in enumerate(spots):
                     out, hook, collab = process_clip(vod_path, hl, name, cid, i, cfg, out_dir)

@@ -22,6 +22,48 @@ def _cascade():
     return cv2.CascadeClassifier(path)
 
 
+def detect_face_box(video, start, end, samples=8):
+    """Return (cx, cy, face_h) — the median face position/size as fractions
+    of frame width/height — or None when too few faces are found."""
+    ffmpeg = ffmpeg_bin()
+    tmp = tempfile.mkdtemp(prefix="faces")
+    boxes = []
+    try:
+        cascade = _cascade()
+        span = max(1.0, end - start)
+        for i in range(samples):
+            t = start + span * (i + 0.5) / samples
+            frame = os.path.join(tmp, f"f{i}.jpg")
+            subprocess.run(
+                [ffmpeg, "-y", "-ss", f"{t:.2f}", "-i", video,
+                 "-frames:v", "1", "-q:v", "5", frame],
+                capture_output=True, check=False,
+            )
+            if not os.path.exists(frame):
+                continue
+            import cv2
+            img = cv2.imread(frame)
+            if img is None:
+                continue
+            h, w = img.shape[:2]
+            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            faces = cascade.detectMultiScale(gray, 1.15, 5, minSize=(60, 60))
+            if len(faces) == 0:
+                continue
+            x, y, fw, fh = max(faces, key=lambda f: f[2] * f[3])
+            boxes.append(((x + fw / 2) / w, (y + fh / 2) / h, fh / h))
+        if len(boxes) < max(2, samples // 3):
+            return None
+        cx = float(statistics.median(b[0] for b in boxes))
+        cy = float(statistics.median(b[1] for b in boxes))
+        fh = float(statistics.median(b[2] for b in boxes))
+        return min(0.95, max(0.05, cx)), min(0.95, max(0.05, cy)), fh
+    except Exception:
+        return None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def detect_face_x(video, start, end, samples=8):
     """Return x-center of the action as a fraction of width (0..1), or None."""
     ffmpeg = ffmpeg_bin()
