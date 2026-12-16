@@ -50,6 +50,84 @@ def _src_dims(src):
         return 1920, 1080
 
 
+def _title_font():
+    """Bold display font per OS (runner is ubuntu, dev box is Windows)."""
+    if os.name == "nt" and os.path.exists("C:/Windows/Fonts/impact.ttf"):
+        return "C\\:/Windows/Fonts/impact.ttf"
+    for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+              "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"):
+        if os.path.exists(p):
+            return p.replace(":", "\\:")
+    return None
+
+
+def _wrap_title(text, max_chars=22, max_lines=3):
+    words = (text or "").split()
+    lines, cur = [], ""
+    for w in words:
+        if cur and len(cur) + 1 + len(w) > max_chars:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    if cur:
+        lines.append(cur)
+    return lines[:max_lines]
+
+
+def _render_titlecard(src, start, end, out_path, title_text, crf=21,
+                      face_box=None, loudnorm=True):
+    """AI-clipper format: full video frame (slightly zoomed) over a blurred
+    fill of the same video, one big top title. No burned captions."""
+    base = os.path.splitext(os.path.basename(src))[0]
+    txt = os.path.join(os.path.dirname(os.path.abspath(src)), f"{base}_title.txt")
+    with open(txt, "w", encoding="utf-8") as f:
+        f.write("\n".join(_wrap_title((title_text or "").upper())))
+
+    fg_w, fg_h = 1500, 844          # zoomed source (crop throws away the edges)
+    crop_x = 210                    # default: centered
+    if face_box:
+        fx = face_box[0]
+        # keep the facecam fully visible: bias the crop so the face lands
+        # ~25% from the left instead of dead-center
+        crop_x = int(max(0, min(fg_w - 1080, fx * fg_w - 300)))
+    font = _title_font()
+    font_opt = f"fontfile='{font}':" if font else ""
+    fc = (
+        "[0:v]split=2[bg][fg];"
+        "[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+        "gblur=sigma=28,eq=brightness=-0.08[bgb];"
+        f"[bgb]drawtext={font_opt}textfile={os.path.basename(txt)}:fontsize=76:fontcolor=white:"
+        "borderw=8:bordercolor=black:x=(w-text_w)/2:y=130:line_spacing=10[t];"
+        f"[fg]scale={fg_w}:{fg_h}:flags=lanczos,crop=1080:810:{crop_x}:17[fgo];"
+        "[t][fgo]overlay=x=(W-w)/2:y=560,format=yuv420p[v]"
+    )
+    af = [_loudnorm_filter(src, start, end)] if loudnorm else []
+    cmd = [
+        _ffmpeg_bin(), "-y",
+        "-ss", f"{start:.2f}", "-to", f"{end:.2f}", "-i", os.path.abspath(src),
+        "-filter_complex", fc, "-map", "[v]", "-map", "0:a?",
+        "-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-r", "30",
+        "-pix_fmt", "yuv420p",
+        *( ["-af", ",".join(af)] if af else [] ),
+        "-c:a", "aac", "-b:a", "128k",
+        "-movflags", "+faststart",
+        os.path.abspath(out_path),
+    ]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True,
+                       cwd=os.path.dirname(os.path.abspath(src)))
+    finally:
+        try:
+            os.unlink(txt)
+        except OSError:
+            pass
+    out = os.path.abspath(out_path)
+    if loudnorm:
+        out = _loudness_trim(out)
+    return out
+
+
 def _render_stacked(src, start, end, out_path, ass_path=None, crf=21,
                     face_box=None, loudnorm=True):
     """Copy the reference layout: full-camera frame for a beat at the start
@@ -162,9 +240,11 @@ def _render_stacked(src, start, end, out_path, ass_path=None, crf=21,
 
 
 def render_clip(src, start, end, out_path, ass_path=None, crf=21, x_center=None,
-                loudnorm=True, layout="camera", face_box=None):
+                loudnorm=True, layout="camera", face_box=None, title_text=None):
     """Cut [start, end] from src and render a 1080x1920 Short.
 
+    layout="titlecard": AI-clipper format — full frame over blurred fill,
+    one big top title, no captions.
     layout="camera": one 9:16 crop following the face (classic).
     layout="stacked": facecam band on top + gameplay band below, both cropped
     from the source frame (for clips where gameplay is on screen).
@@ -172,6 +252,9 @@ def render_clip(src, start, end, out_path, ass_path=None, crf=21, x_center=None,
     `ass_path` must live in the same directory as src (referenced by bare
     filename in the subtitles filter to avoid path-escaping pain).
     """
+    if layout == "titlecard":
+        return _render_titlecard(src, start, end, out_path, title_text,
+                                 crf=crf, face_box=face_box, loudnorm=loudnorm)
     if layout == "stacked" and face_box:
         return _render_stacked(src, start, end, out_path, ass_path=ass_path,
                                crf=crf, face_box=face_box, loudnorm=loudnorm)

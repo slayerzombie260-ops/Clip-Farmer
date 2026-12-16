@@ -92,6 +92,11 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
     if words:
         # stacked layout: captions ride the seam between cam and game bands
         mv = render.GAME_H - 60 if face_box else 220
+        layout = (cfg.get("render", {}) or {}).get("layout", "titlecard")
+
+    ass_path = None
+    mv = None
+    if layout != "titlecard":  # titlecard format has no burned captions
         ass_path = captions.build_ass(
             words,
             os.path.join(os.path.dirname(vod_path), f"{video_id}_clip{idx}.ass"),
@@ -105,23 +110,28 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
     out_path = os.path.join(out_dir, _slug(creator), f"{video_id}_clip{idx}.mp4")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
-    # stacked layout (facecam strip + gameplay strip) only when there is real
-    # gameplay on screen; talking/IRL streams get the classic camera crop
+    # default: titlecard (AI-clipper) format — full frame over blurred fill,
+    # big top title, no captions. "stacked" = facecam strip + gameplay strip
+    # (for gameplay clips), "camera" = classic face crop.
     _no_gameplay = ("just chatting", "irl", "music", "chatting", "podcast")
     game_name = (hl.get("game") if isinstance(hl, dict) else None) or ""
-    stacked_wanted = bool(game_name) and not any(k in game_name.lower() for k in _no_gameplay)
+    stacked_wanted = layout == "stacked" or (
+        layout == "auto" and bool(game_name)
+        and not any(k in game_name.lower() for k in _no_gameplay)
+    )
 
     x_center = None
     face_box = None
     if cfg.get("smart_render", {}).get("face_tracking", True):
         x_center = smartcrop.detect_face_x(vod_path, hl["start"], hl["end"])
-        if stacked_wanted:
+        if stacked_wanted or layout == "titlecard":
             face_box = smartcrop.detect_face_box(vod_path, hl["start"], hl["end"])
     render.render_clip(vod_path, hl["start"], hl["end"], out_path,
                        ass_path=ass_path, x_center=x_center,
                        loudnorm=cfg.get("smart_render", {}).get("loudnorm", True),
-                       layout="stacked" if face_box else "camera",
-                       face_box=face_box)
+                       layout="stacked" if stacked_wanted and face_box else layout,
+                       face_box=face_box,
+                       title_text=hook_text)
     if dd_cfg.get("enabled", True):
         dedupe.store(env, f"{video_id}_{idx}", cfg["work_dir"],
                      {"creator": creator, "hook": hook})
