@@ -89,30 +89,11 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
         hook = titles.hook_from_words(words)
 
     hook_text = hook or f"{creator} BEST MOMENTS" if cfg.get("hook_text", True) else None
-    if words:
-        # stacked layout: captions ride the seam between cam and game bands
-        mv = render.GAME_H - 60 if face_box else 220
-        layout = (cfg.get("render", {}) or {}).get("layout", "titlecard")
-
-    ass_path = None
-    mv = None
-    if layout != "titlecard":  # titlecard format has no burned captions
-        ass_path = captions.build_ass(
-            words,
-            os.path.join(os.path.dirname(vod_path), f"{video_id}_clip{idx}.ass"),
-            max_words=clip_cfg.get("max_words", 4),
-            position=clip_cfg.get("position", "bottom"),
-            clip_start=0.0,  # transcript times are already clip-relative
-            clip_end=hl["end"] - hl["start"],
-            hook_text=hook_text, margin_v=mv,
-        )
-
-    out_path = os.path.join(out_dir, _slug(creator), f"{video_id}_clip{idx}.mp4")
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
     # default: titlecard (AI-clipper) format — full frame over blurred fill,
     # big top title, no captions. "stacked" = facecam strip + gameplay strip
     # (for gameplay clips), "camera" = classic face crop.
+    layout = (cfg.get("render", {}) or {}).get("layout", "titlecard")
     _no_gameplay = ("just chatting", "irl", "music", "chatting", "podcast")
     game_name = (hl.get("game") if isinstance(hl, dict) else None) or ""
     stacked_wanted = layout == "stacked" or (
@@ -126,6 +107,26 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
         x_center = smartcrop.detect_face_x(vod_path, hl["start"], hl["end"])
         if stacked_wanted or layout == "titlecard":
             face_box = smartcrop.detect_face_box(vod_path, hl["start"], hl["end"])
+
+    mv = None
+    ass_path = None
+    if layout != "titlecard":  # titlecard format has no burned captions
+        if words:
+            # stacked layout: captions ride the seam between cam and game bands
+            mv = render.GAME_H - 60 if face_box else 220
+        ass_path = captions.build_ass(
+            words,
+            os.path.join(os.path.dirname(vod_path), f"{video_id}_clip{idx}.ass"),
+            max_words=clip_cfg.get("max_words", 4),
+            position=clip_cfg.get("position", "bottom"),
+            clip_start=0.0,  # transcript times are already clip-relative
+            clip_end=hl["end"] - hl["start"],
+            hook_text=hook_text, margin_v=mv,
+        )
+
+    out_path = os.path.join(out_dir, _slug(creator), f"{video_id}_clip{idx}.mp4")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+
     render.render_clip(vod_path, hl["start"], hl["end"], out_path,
                        ass_path=ass_path, x_center=x_center,
                        loudnorm=cfg.get("smart_render", {}).get("loudnorm", True),
