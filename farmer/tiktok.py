@@ -127,9 +127,20 @@ def get_access_token(cfg):
         "grant_type": "refresh_token",
         "refresh_token": refresh,
     })
+    if not resp.get("access_token"):
+        raise RuntimeError(
+            f"TikTok refresh failed: {json.dumps(resp)[:300]} "
+            f"(old refresh token likely invalid — re-run: python run.py auth-tiktok)")
     _save_tokens(resp)
-    if resp.get("refresh_token") and resp["refresh_token"] != refresh:
+    new_refresh = resp.get("refresh_token")
+    if new_refresh and new_refresh != refresh:
         print("  note: TikTok rotated the refresh token; new one saved locally")
+        # persist the rotation back to the repo secret so the next run survives
+        try:
+            from . import ghsecret
+            ghsecret.set_secret("TT_REFRESH_TOKEN", new_refresh)
+        except Exception as e:
+            print(f"  !! could not persist rotated token to secrets: {e}")
     return resp["access_token"]
 
 
