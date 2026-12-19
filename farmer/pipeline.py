@@ -75,7 +75,7 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
         if dedupe.is_duplicate(env, cfg["work_dir"], dd_cfg.get("threshold", 0.85)):
             shutil.rmtree(work, ignore_errors=True)
             print(f"      skipped: duplicate moment")
-            return None, "duplicate"
+            return None, "duplicate", None
 
     clip_cfg = cfg.get("captions", {})
     ass_path = None
