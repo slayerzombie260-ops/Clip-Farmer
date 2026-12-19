@@ -1,0 +1,29 @@
+name: tiktok-check
+# Manual verification of the TikTok token chain in the cloud: refreshes the
+# access token with TT_REFRESH_TOKEN and persists the rotated refresh token back
+# to that secret (farmer/ghsecret.py). Aborts before rotating if GH_PAT cannot
+# write repo secrets. Never uploads anything.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: clip-farmer      # same group as farm/release: never rotate the token concurrently
+  cancel-in-progress: false
+jobs:
+  tiktok-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Refresh TikTok token and persist the rotated one
+        env:
+          TT_CLIENT_KEY: ${{ secrets.TT_CLIENT_KEY }}
+          TT_CLIENT_SECRET: ${{ secrets.TT_CLIENT_SECRET }}
+          TT_REFRESH_TOKEN: ${{ secrets.TT_REFRESH_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: python run.py tiktok-check

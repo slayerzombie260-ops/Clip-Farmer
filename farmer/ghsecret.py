@@ -8,7 +8,19 @@ sealed-box encryption GitHub's secrets API demands:
 import base64
 import json
 import os
+import urllib.error
 import urllib.request
+
+
+def _ssl_ctx():
+    """certifi's CA bundle when available (Windows dev boxes / stale system
+    stores otherwise fail certificate verification against api.github.com)."""
+    try:
+        import ssl
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return None
 
 
 def _api(path, method="GET", body=None, token=None):
@@ -23,8 +35,12 @@ def _api(path, method="GET", body=None, token=None):
         },
         data=json.dumps(body).encode() if body is not None else None,
     )
-    with urllib.request.urlopen(req, timeout=30) as r:
-        data = r.read()
+    try:
+        with urllib.request.urlopen(req, timeout=30, context=_ssl_ctx()) as r:
+            data = r.read()
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")[:300]
+        raise RuntimeError(f"GitHub API {method} {path} -> HTTP {e.code}: {detail}") from e
     return json.loads(data) if data else {}
 
 
@@ -49,3 +65,38 @@ def set_secret(name, value):
          token=token)
     print(f"  updated GitHub secret {name} (rotated token persisted)")
     return True
+
+
+def get_secret_updated_at(name, token=None, repo=None):
+    """updated_at timestamp of a repo secret, or None when unreadable."""
+    token = token or os.environ.get("GH_PAT")
+    repo = repo or os.environ.get("GITHUB_REPOSITORY")
+    if not token or not repo:
+        return None
+    try:
+        data = _api(f"/repos/{repo}/actions/secrets/{name}", token=token)
+        return data.get("updated_at")
+    except Exception:
+        return None
+
+
+def preflight(name="TT_REFRESH_TOKEN", token=None, repo=None):
+    """Return (ok, reason): can this run persist a rotated secret at all?
+
+    Checks GH_PAT + PyNaCl + the secrets API before any one-time refresh token
+    is spent."""
+    token = token or os.environ.get("GH_PAT")
+    repo = repo or os.environ.get("GITHUB_REPOSITORY")
+    if not token or not repo:
+        return False, "GH_PAT / GITHUB_REPOSITORY not set"
+    try:
+        from nacl import encoding, public  # noqa: F401  (pynacl)
+    except Exception as e:
+        return False, f"pynacl not importable: {e}"
+    try:
+        pk = _api(f"/repos/{repo}/actions/secrets/{name}/public-key", token=token)
+    except Exception as e:
+        return False, str(e)
+    if not pk.get("key"):
+        return False, "public-key response missing key"
+    return True, "GH_PAT accepted by the secrets API"

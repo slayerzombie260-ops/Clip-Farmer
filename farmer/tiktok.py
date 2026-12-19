@@ -93,24 +93,53 @@ def exchange_code(client_key, client_secret, code, redirect=_REDIRECT):
     return resp
 
 
-def _save_tokens(resp):
-    os.makedirs("work", exist_ok=True)
-    keep = {k: resp[k] for k in ("access_token", "refresh_token") if resp.get(k)}
+def _token_path(cfg=None):
+    work = (cfg or {}).get("work_dir") or "work"
+    return os.path.join(work, "tiktok_token.json")
+
+
+def _save_tokens(resp, cfg=None):
+    """Merge a token response into the local token file.
+
+    TikTok may omit refresh_token from a refresh response; the previous one is
+    kept in that case (it is what the next run needs)."""
+    p = _token_path(cfg)
+    os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+    keep = {}
+    if os.path.exists(p):
+        try:
+            with open(p) as f:
+                keep = json.load(f)
+        except Exception:
+            keep = {}
+    for k in ("access_token", "refresh_token"):
+        if resp.get(k):
+            keep[k] = resp[k]
     keep["ts"] = time.time()
-    with open("work/tiktok_token.json", "w") as f:
+    with open(p, "w") as f:
         json.dump(keep, f)
+    return keep
 
 
 def _credentials(cfg):
     tk_cfg = cfg.get("tiktok", {})
     client_key = tk_cfg.get("client_key") or os.environ.get("TT_CLIENT_KEY")
     client_secret = tk_cfg.get("client_secret") or os.environ.get("TT_CLIENT_SECRET")
-    refresh = None
-    p = os.path.join(cfg.get("work_dir", "work"), "tiktok_token.json")
-    if os.path.exists(p):
-        with open(p) as f:
-            refresh = json.load(f).get("refresh_token")
-    refresh = refresh or tk_cfg.get("refresh_token") or os.environ.get("TT_REFRESH_TOKEN")
+    # Source of truth for the refresh token:
+    #   1. TT_REFRESH_TOKEN env var (GitHub Actions secret) -- wins whenever it
+    #      is set. On a runner the local token file is never authoritative.
+    #   2. the local work/tiktok_token.json (developer machine).
+    #   3. config.yaml tiktok.refresh_token (legacy).
+    refresh = os.environ.get("TT_REFRESH_TOKEN") or None
+    if not refresh:
+        p = _token_path(cfg)
+        if os.path.exists(p):
+            try:
+                with open(p) as f:
+                    refresh = json.load(f).get("refresh_token") or None
+            except Exception:
+                refresh = None
+    refresh = refresh or tk_cfg.get("refresh_token") or None
     if not (client_key and client_secret and refresh):
         raise RuntimeError(
             "TikTok credentials missing: need client_key, client_secret and "
@@ -120,6 +149,23 @@ def _credentials(cfg):
 
 
 def get_access_token(cfg):
+    """Exchange the refresh token for an access token.
+
+    TikTok rotates the refresh token on every refresh: the one we sent stops
+    working once a new one is issued. The rotated token is therefore written
+    back to BOTH the local token file and the TT_REFRESH_TOKEN GitHub secret --
+    if the secret update fails on a runner, the next cloud run dies with
+    invalid_grant, so that case is warned about loudly."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # One-time refresh token: rotating it without saving the replacement
+        # would kill TikTok posting for every future run. Require the secret
+        # write-back path to be usable BEFORE spending it.
+        from . import ghsecret
+        ok, why = ghsecret.preflight()
+        if not ok:
+            raise RuntimeError(
+                f"cannot persist the rotated TikTok refresh token to the TT_REFRESH_TOKEN secret ({why}) — "
+                f"refusing to spend the one-time refresh token; fix GH_PAT for the repo and retry")
     client_key, client_secret, refresh = _credentials(cfg)
     resp = _post_form(f"{API}/oauth/token/", {
         "client_key": client_key,
@@ -130,17 +176,26 @@ def get_access_token(cfg):
     if not resp.get("access_token"):
         raise RuntimeError(
             f"TikTok refresh failed: {json.dumps(resp)[:300]} "
-            f"(old refresh token likely invalid — re-run: python run.py auth-tiktok)")
-    _save_tokens(resp)
-    new_refresh = resp.get("refresh_token")
-    if new_refresh and new_refresh != refresh:
-        print("  note: TikTok rotated the refresh token; new one saved locally")
-        # persist the rotation back to the repo secret so the next run survives
+            f"(TikTok rejected the stored refresh token - it was already rotated, "
+            f"expired or revoked; re-run: python run.py auth-tiktok, then update "
+            f"the TT_REFRESH_TOKEN GitHub secret with the new refresh_token)")
+    new_refresh = resp.get("refresh_token") or refresh
+    _save_tokens({"access_token": resp["access_token"], "refresh_token": new_refresh}, cfg)
+    if new_refresh != refresh:
+        persisted = False
         try:
             from . import ghsecret
-            ghsecret.set_secret("TT_REFRESH_TOKEN", new_refresh)
+            persisted = ghsecret.set_secret("TT_REFRESH_TOKEN", new_refresh)
         except Exception as e:
-            print(f"  !! could not persist rotated token to secrets: {e}")
+            print(f"  !! could not persist rotated refresh token to the GitHub secret: {e}")
+        if persisted:
+            print("  note: TikTok rotated the refresh token - saved locally and to the TT_REFRESH_TOKEN secret")
+        else:
+            print("  note: TikTok rotated the refresh token - saved locally")
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                print("  !! WARNING: the rotated refresh token was NOT written to the TT_REFRESH_TOKEN secret. "
+                      "The local copy on this runner is thrown away, so the NEXT cloud run will fail with "
+                      "invalid_grant until TT_REFRESH_TOKEN is updated by hand.")
     return resp["access_token"]
 
 

@@ -32,6 +32,8 @@ def main():
 
     sub.add_parser("auth-tiktok")
 
+    sub.add_parser("tiktok-check", help="refresh the TikTok access token and verify the rotated token is persisted")
+
     sub.add_parser("demo-tiktok", help="run the TikTok sandbox demo (for the review video)")
 
     sub.add_parser("status", help="queue + next-release report (texted via ntfy)")
@@ -151,7 +153,34 @@ def main():
         code = input("code: ").strip()
         client_secret = tk.get("client_secret") or os.environ.get("TT_CLIENT_SECRET") or input("client_secret: ").strip()
         resp = tiktok.exchange_code(client_key, client_secret, code)
-        print("TikTok tokens saved. refresh_token present:", bool(resp.get("refresh_token")))
+        print("TikTok tokens saved locally. refresh_token present:", bool(resp.get("refresh_token")))
+        new_refresh = resp.get("refresh_token")
+        if new_refresh:
+            try:
+                from farmer import ghsecret
+                if ghsecret.set_secret("TT_REFRESH_TOKEN", new_refresh):
+                    print("TT_REFRESH_TOKEN GitHub secret updated from this login.")
+                else:
+                    print("NOTE: update the GitHub secret TT_REFRESH_TOKEN with the refresh_token from work/tiktok_token.json")
+            except Exception as e:
+                print(f"!! could not update the TT_REFRESH_TOKEN GitHub secret ({e}) — set it by hand from work/tiktok_token.json")
+    elif args.cmd == "tiktok-check":
+        from farmer import tiktok
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            from farmer import ghsecret
+            ok, why = ghsecret.preflight()
+            print(f"preflight — rotated-token persistence available: {ok} ({why})")
+            if not ok:
+                sys.exit("GH_PAT cannot manage repo secrets — aborting BEFORE the TikTok refresh so the token is not rotated without being saved")
+        tok = tiktok.get_access_token(cfg)
+        print(f"TikTok token refresh OK — access token received ({len(tok)} chars).")
+        try:
+            from farmer import ghsecret
+            ts = ghsecret.get_secret_updated_at("TT_REFRESH_TOKEN")
+            if ts:
+                print(f"TT_REFRESH_TOKEN secret updated_at: {ts}")
+        except Exception:
+            pass
     elif args.cmd == "upload":
         from farmer import uploads
         if args.all:
