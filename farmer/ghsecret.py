@@ -57,7 +57,7 @@ def set_secret(name, value):
     from nacl import encoding, public  # pynacl
 
     pk = _api(f"/repos/{repo}/actions/secrets/public-key", token=token)  # repo-wide key, not per-secret
-    key = public.PublicKey(pk["public_key"].encode(), encoding.Base64Encoder())
+    key = public.PublicKey(pk["key"].encode(), encoding.Base64Encoder())
     sealed = public.SealedBox(key).encrypt(value.encode())
     _api(f"/repos/{repo}/actions/secrets/{name}", method="PUT",
          body={"encrypted_value": base64.b64encode(sealed).decode(),
