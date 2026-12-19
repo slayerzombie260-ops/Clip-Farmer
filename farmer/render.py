@@ -75,8 +75,8 @@ def _wrap_title(text, max_chars=22, max_lines=3):
     return lines[:max_lines]
 
 
-def _render_titlecard(src, start, end, out_path, title_text, crf=21,
-                      face_box=None, loudnorm=True):
+def _render_titlecard(src, start, end, out_path, title_text, ass_path=None,
+                      crf=21, face_box=None, loudnorm=True):
     """AI-clipper format: full video frame (slightly zoomed) over a blurred
     fill of the same video, one big top title. No burned captions."""
     base = os.path.splitext(os.path.basename(src))[0]
@@ -100,7 +100,9 @@ def _render_titlecard(src, start, end, out_path, title_text, crf=21,
         f"[bgb]drawtext={font_opt}textfile={os.path.basename(txt)}:fontsize=76:fontcolor=white:"
         "borderw=8:bordercolor=black:x=(w-text_w)/2:y=130:line_spacing=10[t];"
         f"[fg]scale={fg_w}:{fg_h}:flags=lanczos,crop=1080:810:{crop_x}:17[fgo];"
-        "[t][fgo]overlay=x=(W-w)/2:y=560,format=yuv420p[v]"
+        "[t][fgo]overlay=x=(W-w)/2:y=560"
+        + (f",subtitles={os.path.basename(ass_path)}" if ass_path else "")
+        + ",format=yuv420p[v]"
     )
     af = [_loudnorm_filter(src, start, end)] if loudnorm else []
     cmd = [
@@ -254,7 +256,8 @@ def render_clip(src, start, end, out_path, ass_path=None, crf=21, x_center=None,
     """
     if layout == "titlecard":
         return _render_titlecard(src, start, end, out_path, title_text,
-                                 crf=crf, face_box=face_box, loudnorm=loudnorm)
+                                 ass_path=ass_path, crf=crf, face_box=face_box,
+                                 loudnorm=loudnorm)
     if layout == "stacked" and face_box:
         return _render_stacked(src, start, end, out_path, ass_path=ass_path,
                                crf=crf, face_box=face_box, loudnorm=loudnorm)

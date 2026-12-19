@@ -110,7 +110,19 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
 
     mv = None
     ass_path = None
-    if layout != "titlecard":  # titlecard format has no burned captions
+    if layout == "titlecard":
+        # karaoke captions just below screen-center (reference-style), no hook overlay
+        if words:
+            ass_path = captions.build_ass(
+                words,
+                os.path.join(os.path.dirname(vod_path), f"{video_id}_clip{idx}.ass"),
+                max_words=clip_cfg.get("max_words", 4),
+                position="bottom",
+                clip_start=0.0,
+                clip_end=hl["end"] - hl["start"],
+                margin_v=760,
+            )
+    else:
         if words:
             # stacked layout: captions ride the seam between cam and game bands
             mv = render.GAME_H - 60 if face_box else 220
@@ -132,7 +144,7 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
                        loudnorm=cfg.get("smart_render", {}).get("loudnorm", True),
                        layout="stacked" if stacked_wanted and face_box else layout,
                        face_box=face_box,
-                       title_text=hook_text)
+                       title_text=f"{creator} BEST MOMENTS")
     if dd_cfg.get("enabled", True):
         dedupe.store(env, f"{video_id}_{idx}", cfg["work_dir"],
                      {"creator": creator, "hook": hook})
