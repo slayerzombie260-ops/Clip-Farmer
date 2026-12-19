@@ -56,7 +56,7 @@ def set_secret(name, value):
         return False
     from nacl import encoding, public  # pynacl
 
-    pk = _api(f"/repos/{repo}/actions/secrets/{name}/public-key", token=token)
+    pk = _api(f"/repos/{repo}/actions/secrets/public-key", token=token)  # repo-wide key, not per-secret
     key = public.PublicKey(pk["public_key"].encode(), encoding.Base64Encoder())
     sealed = public.SealedBox(key).encrypt(value.encode())
     _api(f"/repos/{repo}/actions/secrets/{name}", method="PUT",
@@ -94,7 +94,7 @@ def preflight(name="TT_REFRESH_TOKEN", token=None, repo=None):
     except Exception as e:
         return False, f"pynacl not importable: {e}"
     try:
-        pk = _api(f"/repos/{repo}/actions/secrets/{name}/public-key", token=token)
+        pk = _api(f"/repos/{repo}/actions/secrets/public-key", token=token)  # repo-wide key
     except Exception as e:
         return False, str(e)
     if not pk.get("key"):
