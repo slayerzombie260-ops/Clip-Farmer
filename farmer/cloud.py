@@ -29,13 +29,73 @@ def _prune_uploaded():
             os.remove(mp4)
 
 
+_STATE_FILES = ("work/state.json", "work/upload_state.json", "work/fingerprints.json")
+
+
+def _stage(path, n):
+    """Read conflict stage n (2=ours, 3=theirs) of a file, or None."""
+    out = subprocess.run(["git", "show", f":{n}:{path}"], capture_output=True, text=True)
+    if out.returncode != 0:
+        return None
+    try:
+        return json.loads(out.stdout or "{}")
+    except json.JSONDecodeError:
+        return None
+
+
+def _union_state(path):
+    """Resolve a conflicted state file by union-merging both sides.
+    Cloud wins per-key on the upload ledger (the runner is authoritative)."""
+    ours, theirs = _stage(path, 2), _stage(path, 3)
+    if ours is None:
+        merged = theirs
+    elif theirs is None:
+        merged = ours
+    elif path.endswith("state.json"):
+        merged = dict(ours)
+        for creator, cids in theirs.items():
+            if isinstance(cids, dict) and isinstance(merged.get(creator), dict):
+                merged[creator] = {**merged[creator], **cids}
+            else:
+                merged[creator] = cids
+    else:
+        merged = {**theirs, **ours}
+    if merged is not None:
+        with open(path, "w") as f:
+            json.dump(merged, f)
+
+
+def _sync_remote():
+    """Integrate with origin before pushing. Rebase first; if it conflicts on
+    the state files (both sides wrote them), union-merge and finish the merge
+    so neither side's state is ever lost."""
+    pull = subprocess.run(["git", "pull", "--rebase", "origin"],
+                          capture_output=True, text=True)
+    if pull.returncode == 0:
+        return
+    subprocess.run(["git", "rebase", "--abort"], capture_output=True)
+    merge = subprocess.run(["git", "merge", "origin/main", "--no-edit"],
+                           capture_output=True, text=True)
+    if merge.returncode == 0:
+        return
+    # conflicted merge: union-merge the state files, accept ours for clips,
+    # then finish the merge commit
+    conflicted = subprocess.run(["git", "diff", "--name-only", "--diff-filter=U"],
+                                capture_output=True, text=True).stdout.split()
+    for path in conflicted:
+        if path.replace("\\", "/") in _STATE_FILES:
+            _union_state(path)
+        subprocess.run(["git", "add", "-f", path], check=False)
+    subprocess.run(["git", "commit", "--no-edit"], capture_output=True)
+
+
 def commit_state():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return False  # local runs: state lives on disk, nothing to do
     _git("config", "user.name", "clip-farmer-bot")
     _git("config", "user.email", "actions@github.com")
     _prune_uploaded()
-    for f in ("work/state.json", "work/upload_state.json", "work/fingerprints.json"):
+    for f in _STATE_FILES:
         if os.path.exists(f):
             _git("add", "-f", f)
     for mp4 in glob.glob(os.path.join("clips", "*", "*.mp4")):
@@ -45,6 +105,6 @@ def commit_state():
         return False  # nothing changed
     _git("commit", "-m", "state update (automated)")
     # remote may have moved if the other workflow ran meanwhile
-    subprocess.run(["git", "pull", "--rebase", "origin"], capture_output=True)
+    _sync_remote()
     _git("push")
     return True
