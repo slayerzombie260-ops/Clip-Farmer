@@ -77,20 +77,17 @@ def _wrap_title(text, max_chars=22, max_lines=3):
 
 def _render_titlecard(src, start, end, out_path, title_text, ass_path=None,
                       crf=21, face_box=None, loudnorm=True):
-    """AI-clipper format: full video frame (slightly zoomed) over a blurred
-    fill of the same video, one big top title. No burned captions."""
+    """AI-clipper format: ENTIRE video frame (nothing cropped, ever) over a
+    blurred fill of the same video, one big top title, captions live in the
+    bottom blur bar just under the frame."""
     base = os.path.splitext(os.path.basename(src))[0]
     txt = os.path.join(os.path.dirname(os.path.abspath(src)), f"{base}_title.txt")
     with open(txt, "w", encoding="utf-8") as f:
         f.write("\n".join(_wrap_title((title_text or "").upper())))
 
-    fg_w, fg_h = 1500, 844          # zoomed source (crop throws away the edges)
-    crop_x = 210                    # default: centered
-    if face_box:
-        fx = face_box[0]
-        # keep the facecam fully visible: bias the crop so the face lands
-        # ~25% from the left instead of dead-center
-        crop_x = int(max(0, min(fg_w - 1080, fx * fg_w - 300)))
+    # full 16:9 frame fits 1080x608 exactly — zero cropping, zero stretching
+    fg_w, fg_h = 1080, 608
+    fg_y = (1920 - fg_h) // 2      # 656: centered, blur bars top + bottom
     font = _title_font()
     font_opt = f"fontfile='{font}':" if font else ""
     fc = (
@@ -99,8 +96,8 @@ def _render_titlecard(src, start, end, out_path, title_text, ass_path=None,
         "gblur=sigma=28,eq=brightness=-0.08[bgb];"
         f"[bgb]drawtext={font_opt}textfile={os.path.basename(txt)}:fontsize=76:fontcolor=white:"
         "borderw=8:bordercolor=black:x=(w-text_w)/2:y=130:line_spacing=10[t];"
-        f"[fg]scale={fg_w}:{fg_h}:flags=lanczos,crop=1080:810:{crop_x}:17[fgo];"
-        "[t][fgo]overlay=x=(W-w)/2:y=560"
+        f"[fg]scale={fg_w}:{fg_h}:flags=lanczos[fgo];"
+        f"[t][fgo]overlay=x=(W-w)/2:y={fg_y}"
         + (f",subtitles={os.path.basename(ass_path)}" if ass_path else "")
         + ",format=yuv420p[v]"
     )

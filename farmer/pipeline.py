@@ -120,7 +120,7 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
                 position="bottom",
                 clip_start=0.0,
                 clip_end=hl["end"] - hl["start"],
-                margin_v=600,
+                margin_v=420,
             )
     else:
         if words:
