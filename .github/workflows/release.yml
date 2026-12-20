@@ -59,4 +59,5 @@ jobs:
           fi
 
       - name: Persist state
+        if: always()   # even a crashed run must persist what it wrote, or the next run re-uploads
         run: python -c "from farmer.cloud import commit_state; commit_state()"

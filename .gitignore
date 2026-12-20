@@ -12,3 +12,8 @@ client_secrets.json
 *.mp4
 # TikTok OAuth tokens: local-only, never commit (work/*.json is un-ignored above)
 work/tiktok_token.json
+
+# local-only TikTok auth tokens
+work/tiktok_auth.json
+work/tiktok_token.json
+work/.pat

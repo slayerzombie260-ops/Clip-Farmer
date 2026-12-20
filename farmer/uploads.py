@@ -313,18 +313,19 @@ def release_one(upload_cfg, root, force=False):
         json.dump(ledger, f, indent=2)
 
     # ⚡ Joe Bart jump-the-queue notice (JB only): he shipped while a
-    # lower-priority clip was next in line
-    if len(pending) > 1:
-        run_folder = os.path.basename(os.path.dirname(pending[1]))
-        if (win_folder == "joe-bart" and run_folder != win_folder
-                and prio_by_slug.get(win_folder, 1) > prio_by_slug.get(run_folder, 1)):
-            try:
+    # lower-priority clip was next in line — wrapped so it can NEVER fail a release
+    try:
+        if len(pending) > 1:
+            win_folder = os.path.basename(os.path.dirname(path))
+            run_folder = os.path.basename(os.path.dirname(pending[1]))
+            if (win_folder == "joe-bart" and run_folder != win_folder
+                    and prio_by_slug.get(win_folder, 1) > prio_by_slug.get(run_folder, 1)):
                 from . import notifier
                 notifier.notify(root.get("notify", {}),
                                 f"⚡ JOE BART bumped the queue: shipped over {run_folder}\n{url}\n"
                                 f"{run_folder} is back at the front of the line")
-            except Exception as e:
-                print(f"  (bump notice failed: {e})")
+    except Exception as e:
+        print(f"  (bump notice failed: {e})")
 
     return (f"uploaded {os.path.basename(path)} -> {url} "
             f"(next release: {nxt.strftime('%a %I:%M %p').lstrip('0')} Caldwell time){tt_status}")
