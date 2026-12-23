@@ -43,6 +43,9 @@ jobs:
           printf '%s' "$CLIENT_SECRETS" > client_secrets.json
           printf '%s' "$TOKEN" > token.json
 
+      - name: Radar scan (watch clipper channels for proven bangers)
+        run: python run.py radar-scan || true
+
       - name: Farm new clips
         run: python run.py clips
 

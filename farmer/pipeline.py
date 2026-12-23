@@ -266,11 +266,24 @@ def backfill_queue(cfg, min_pending=None, only_channel=None):
 def farm_clips(cfg, only_channel=None):
     """Top-clips mode: pull already-viral clips (Twitch most-viewed), convert + caption.
 
+    Radar mode: when config radar.mode == 'radar' and the clipper radar has
+    queued proven bangers, farm the hottest one's creator first. Set
+    radar.mode to 'fresh' to go back to plain newest-clip farming.
+
     Returns the list of produced clip paths."""
     results = []
     out_dir = cfg["out_dir"]
     work_dir = cfg["work_dir"]
     state = _load_state(work_dir)
+
+    if not only_channel and (cfg.get("radar") or {}).get("mode", "radar") == "radar":
+        try:
+            from . import radar
+            radar_creator = radar.consume(cfg)
+            if radar_creator:
+                only_channel = radar_creator
+        except Exception as e:
+            print(f"  (radar unavailable: {e} — farming fresh)")
 
     # higher-priority channels get farmed first (and their clips land earlier
     # in the release queue)

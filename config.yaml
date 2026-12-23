@@ -58,7 +58,7 @@ channels:
   - name: "Los Pollos TV"
     url: "https://www.twitch.tv/lospollostv"
     clips: 8
-    priority: 20                                # rank 2 of the top three
+    priority: 25                                # rank 2 — performing at Joe Bart's level
     period: LAST_MONTH
   - name: "Dr Donut"
     url: "https://www.twitch.tv/drdonutttttt"
@@ -107,3 +107,23 @@ upload:
   privacy: public           # publish automatically without review
   client_secrets: client_secrets.json   # Google OAuth file (see README)
   token: token.json
+
+# Clipper radar: watch YouTube clipper channels, farm the moments they prove
+radar:
+  mode: radar              # radar = farm proven bangers first | fresh = old behavior (newest clips)
+  min_views: 20000         # proof bar: a clipper video needs this many views to count
+  max_age_hours: 96        # ignore clipper videos older than this
+  max_per_run: 3           # cap new radar entries per scan
+  channels:
+    - name: "CaseohClips (162k subs)"
+      url: "https://www.youtube.com/@TonCaseoh"
+      creator: "CaseOh"
+    - name: "CaseOh's Greatest Clips"
+      url: "https://www.youtube.com/@CaseOhsGreatestClips"
+      creator: "CaseOh"
+    - name: "Joe Bart'O Clipz (54k, daily)"
+      url: "https://www.youtube.com/@JoeBartClippuh"
+      creator: "Joe Bart"
+    - name: "LosPollosTVclips"
+      url: "https://www.youtube.com/@LosPollosT_V"
+      creator: "Los Pollos TV"

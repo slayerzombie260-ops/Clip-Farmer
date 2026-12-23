@@ -29,7 +29,7 @@ def _prune_uploaded():
             os.remove(mp4)
 
 
-_STATE_FILES = ("work/state.json", "work/upload_state.json", "work/fingerprints.json")
+_STATE_FILES = ("work/state.json", "work/upload_state.json", "work/fingerprints.json", "work/radar.json")
 
 
 def _stage(path, n):

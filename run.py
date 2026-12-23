@@ -36,6 +36,7 @@ def main():
 
     sub.add_parser("demo-tiktok", help="run the TikTok sandbox demo (for the review video)")
 
+    sub.add_parser("radar-scan", help="watch clipper channels on YouTube, queue proven bangers")
     sub.add_parser("status", help="queue + next-release report (texted via ntfy)")
 
     sub.add_parser("report", help="weekly retention scoreboard (texted via ntfy)")
@@ -74,6 +75,12 @@ def main():
         except Exception as e:
             notifier.notify(cfg.get("notify", {}), f"Clip Farmer: farm CRASHED — {e}")
             raise
+    elif args.cmd == "radar-scan":
+        from farmer import radar
+        try:
+            radar.scan(cfg)
+        except Exception as e:
+            print(f"radar scan failed (non-fatal): {e}")
         if made:
             queued = len(pipeline._pending_paths(cfg))
             notifier.notify(cfg.get("notify", {}),
