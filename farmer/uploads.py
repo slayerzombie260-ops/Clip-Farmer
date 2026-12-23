@@ -93,6 +93,7 @@ _RELEASE_HOURS = (0, 6, 12, 18)
 _TZ_NAME = "America/Boise"
 _META_LAST = "_last_upload"
 _META_NEXT = "_next_upload"
+_META_DEFER = "_deferred"
 
 
 def _boise_now():
@@ -199,14 +200,29 @@ def build_tags(entry, creator):
     return _tag_list(entry, creator)
 
 
+import re as _re
+
+# characters YouTube's API rejects in metadata: control chars, zero-width /
+# direction marks, line/paragraph separators, BOM
+_BAD_CHARS = _re.compile(
+    "[\x00-\x1f\x7f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\ufeff]")
+
+
+def _clean_text(s, limit=4500):
+    """Make arbitrary transcript text safe for YouTube title/description."""
+    s = _BAD_CHARS.sub(" ", str(s or ""))
+    s = _re.sub(r"\s+", " ", s).strip()
+    return s[:limit]
+
+
 def build_description(entry, creator, hook=None):
     """Build a Short description with hashtags relevant to the clip."""
-    title = (entry.get("title") or "").strip()
+    title = _clean_text(entry.get("title"), 100)
     tags = _tag_list(entry, creator)
     lines = []
     collab = entry.get("collab") or []
     if hook:
-        lines.append(f'{hook} - {creator}' + (f" ft. {' & '.join(collab)}" if collab else ""))
+        lines.append(f'{_clean_text(hook, 200)} - {creator}' + (f" ft. {' & '.join(collab)}" if collab else ""))
     elif title:
         lines.append(title)
     if collab and not hook:
@@ -214,7 +230,7 @@ def build_description(entry, creator, hook=None):
     lines.append(f"{creator} best moments! Watch till the end")
     lines.append("")
     lines.append(" ".join("#" + t for t in tags))
-    return "\n".join(lines)
+    return _clean_text("\n".join(lines))
 
 
 def release_one(upload_cfg, root, force=False):
@@ -251,7 +267,14 @@ def release_one(upload_cfg, root, force=False):
 
     import glob
     files = sorted(glob.glob(os.path.join(root["out_dir"], "*", "*.mp4")))
-    pending = [p for p in files if _relkey(p) not in ledger]
+    deferred = ledger.get(_META_DEFER, {})
+    from datetime import timedelta as _td
+    now_dt = _boise_now()
+    still_deferred = {k: v for k, v in deferred.items()
+                      if _ts(v) and _boise_now(_ts(v)) > now_dt - _td(hours=48)}
+    ledger[_META_DEFER] = still_deferred
+    pending = [p for p in files if _relkey(p) not in ledger
+               and _relkey(p) not in still_deferred]
     if not pending:
         # queue empty: go back through older viral clips before giving up
         print("queue empty -> backfilling from older top clips...")
@@ -274,15 +297,23 @@ def release_one(upload_cfg, root, force=False):
     entry.setdefault("title", "")
     hook = (entry.get("hooks") or {}).get(path)
     if hook:
-        title = f'"{hook}" - {creator} #shorts'[:100]
+        title = _clean_text(f'"{hook}" - {creator} #shorts', 100)
     else:
-        title = root.get("title_template", "{creator} BEST MOMENTS #shorts").format(creator=creator)
+        title = _clean_text(root.get("title_template", "{creator} BEST MOMENTS #shorts").format(creator=creator), 100)
     description = build_description(entry, creator, hook=hook)
 
     service = get_service(upload_cfg, allow_browser=False)
-    url = upload_short(service, path, title, description=description,
-                       privacy=root.get("upload", {}).get("privacy", "private"),
-                       tags=build_tags(entry, creator))
+    try:
+        url = upload_short(service, path, title, description=description,
+                           privacy=root.get("upload", {}).get("privacy", "private"),
+                           tags=build_tags(entry, creator))
+    except Exception as e:
+        # defer this clip so one bad clip can't wedge the whole queue:
+        # skipped for 48h, then it gets another chance
+        ledger.setdefault(_META_DEFER, {})[_relkey(path)] = _ts().isoformat(timespec="seconds")
+        with open(state_p, "w") as f:
+            json.dump(ledger, f, indent=2)
+        raise
 
     # mirror to TikTok if configured (same clip, same caption)
     tt_status = ""
