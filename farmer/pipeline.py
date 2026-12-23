@@ -212,6 +212,16 @@ def backfill_queue(cfg, min_pending=None, only_channel=None):
     state = _load_state(work_dir)
     hooks = {}
 
+    # radar mode: an empty queue farms the hottest proven moment's creator
+    if not only_channel and (cfg.get("radar") or {}).get("mode", "radar") == "radar":
+        try:
+            from . import radar
+            radar_creator = radar.consume(cfg)
+            if radar_creator:
+                only_channel = radar_creator
+        except Exception as e:
+            print(f"  (radar unavailable: {e} — backfilling fresh)")
+
     # higher-priority channels get first pick at the queue
     for ch in sorted(cfg["channels"], key=lambda c: -c.get("priority", 1)):
         name = ch["name"]
