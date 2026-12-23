@@ -313,7 +313,7 @@ def release_one(upload_cfg, root, force=False):
         ledger.setdefault(_META_DEFER, {})[_relkey(path)] = _ts().isoformat(timespec="seconds")
         with open(state_p, "w") as f:
             json.dump(ledger, f, indent=2)
-        raise
+        raise RuntimeError(f"{os.path.basename(path)} deferred (will retry in 48h): {e}") from e
 
     # mirror to TikTok if configured (same clip, same caption)
     tt_status = ""
