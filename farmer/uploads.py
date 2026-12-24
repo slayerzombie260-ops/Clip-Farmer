@@ -269,9 +269,9 @@ def release_one(upload_cfg, root, force=False):
     files = sorted(glob.glob(os.path.join(root["out_dir"], "*", "*.mp4")))
     deferred = ledger.get(_META_DEFER, {})
     from datetime import timedelta as _td
-    now_dt = _boise_now()
+    now_dt = _ts()   # UTC-naive, same clock as _ts(v)
     still_deferred = {k: v for k, v in deferred.items()
-                      if _ts(v) and _boise_now(_ts(v)) > now_dt - _td(hours=48)}
+                      if _ts(v) and _ts(v) > now_dt - _td(hours=48)}
     ledger[_META_DEFER] = still_deferred
     pending = [p for p in files if _relkey(p) not in ledger
                and _relkey(p) not in still_deferred]
