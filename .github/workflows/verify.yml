@@ -13,5 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: pip install numpy yt-dlp pyyaml
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: python -m compileall -q farmer run.py
       - run: python -m unittest discover -p 'test_v2*.py' -v
