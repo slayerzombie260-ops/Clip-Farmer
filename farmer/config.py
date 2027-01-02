@@ -17,4 +17,8 @@ def load_config(path=DEFAULT_CONFIG):
     for key in ("client_secrets", "token"):
         if up.get(key) and not os.path.isabs(up[key]):
             up[key] = os.path.join(root, up[key])
+    for key in ('client_key','client_secret','refresh_token'):
+        cfg['tiktok'][key] = os.getenv('TT_' + key.upper(), '')
+    for key in ('topic','status_topic','report_topic','tiktok_topic'):
+        cfg['notify']['ntfy'][key] = os.getenv('NTFY_' + key.upper(), '')
     return cfg
