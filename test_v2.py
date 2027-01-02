@@ -40,3 +40,59 @@ class Policy(unittest.TestCase):
         self.assertEqual(e.rank(paths,{},state,str)[0],paths[1])
         state['_approve']=[paths[0]]
         self.assertEqual(e.rank(paths,{},state,str)[0],paths[0])
+
+
+import os, tempfile, contextlib, subprocess
+from pathlib import Path
+from farmer import operations, uploads, pipeline, tiktok, notifier
+
+class Integration(unittest.TestCase):
+    def setUp(self):
+        stack=contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(contextlib.chdir(stack.enter_context(tempfile.TemporaryDirectory())))
+        self.path=Path('clips/test/sample.mp4')
+        self.path.parent.mkdir(parents=True)
+        self.path.touch()
+        self.cfg=dict(channels=[{'name':'Test'}],out_dir='clips',work_dir='work',tiktok={'enabled':True})
+        stack.enter_context(patch.object(notifier,'notify_tiktok'))
+        stack.enter_context(patch.object(uploads,'get_service'))
+        stack.enter_context(patch.object(pipeline,'backfill_queue'))
+        self.youtube=stack.enter_context(patch.object(uploads,'upload_short',return_value='https://youtu.be/example'))
+        self.tt=stack.enter_context(patch.object(tiktok,'post_video',side_effect=RuntimeError('offline')))
+
+    def test_draft_recovery(self):
+        uploads.release_one({},self.cfg,force=True)
+        ledger=e.load('upload_state')
+        self.assertIn(str(self.path),ledger['_drafts'])
+        ledger['_drafts'][str(self.path)]['retry']=0
+        e.store('upload_state',ledger)
+        self.tt.side_effect=None
+        uploads.release_one({},self.cfg,force=True)
+        self.youtube.assert_called_once()
+        self.assertEqual(e.load('upload_state')['_drafts'],{})
+
+    def test_empty_after_backfill(self):
+        e.store('upload_state',{'_deferred':{str(self.path):uploads._ts().isoformat()}})
+        uploads.release_one({},self.cfg,force=True)
+        self.youtube.assert_not_called()
+
+    @patch.dict(os.environ,GITHUB_RUN_ID='42',GITHUB_RUN_ATTEMPT='1',GITHUB_OUTPUT='output')
+    def test_media_and_snapshot(self):
+        subprocess.run(['ffmpeg','-loglevel','error','-y','-f','lavfi','-i','testsrc2=size=180x320:rate=20','-f','lavfi','-i','sine=frequency=330','-t','3',str(self.path)],check=True)
+        e.validate(str(self.path))
+        operations.pack()
+        self.assertEqual(e.load('queue')['ready'][0]['path'],str(self.path))
+        Path('bundle').rename('restore')
+        self.path.unlink()
+        with patch.object(subprocess,'run'):
+            operations.restore()
+        self.assertTrue(self.path.exists())
+
+    def test_config_and_yaml(self):
+        import yaml
+        root=Path(__file__).resolve().parent
+        from farmer.config import load_config
+        self.assertEqual(load_config()['min_queue'],12)
+        for path in (root/'.github/workflows').glob('*.yml'):
+            self.assertIn('jobs',yaml.safe_load(path.read_text()))
