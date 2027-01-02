@@ -1,0 +1,46 @@
+name: Queue controls and health
+on:
+  schedule:
+    - cron: '42 */3 * * *'
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [health, pause, resume, approve, reject, retry-draft]
+        required: true
+      clip:
+        description: Full clip path from dashboard for individual actions
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: clip-farmer
+  cancel-in-progress: false
+env:
+  ARTIFACT_QUEUE: '1'
+  NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+  NTFY_TIKTOK_TOPIC: ${{ secrets.NTFY_TIKTOK_TOPIC }}
+  NTFY_REPORT_TOPIC: ${{ secrets.NTFY_REPORT_TOPIC }}
+  NTFY_STATUS_TOPIC: ${{ secrets.NTFY_STATUS_TOPIC }}
+  NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+jobs:
+  control:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml
+      - name: Run selected operation
+        env:
+          OP: ${{ inputs.operation || 'health' }}
+          CLIP: ${{ inputs.clip }}
+        run: |
+          if [ "$OP" = health ]; then
+            python -m farmer.operations health
+          else
+            python -m farmer.operations control
+            python -c "from farmer.cloud import commit_state; commit_state()"
+          fi
