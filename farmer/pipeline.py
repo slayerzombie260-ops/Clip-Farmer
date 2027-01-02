@@ -61,6 +61,8 @@ def _collab_from_words(words, cfg, own_name):
     return _collab_matches(" ".join(w["word"] for w in words or []), cfg, own_name)
 
 
+from . import engine, radar
+
 def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
     """Cut one highlight, dedupe-check it, transcribe, caption, render.
 
@@ -86,6 +88,7 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
         render.cut_audio(vod_path, hl["start"], hl["end"], wav)
         sys.stderr.write(f"    transcribing clip {idx}...\n")
         words = captions.transcribe_words(wav, clip_cfg.get("model", "small"))
+        words = engine.trim(hl, words)
         hook = titles.hook_from_words(words)
 
     hook_text = hook or f"{creator} BEST MOMENTS" if cfg.get("hook_text", True) else None
@@ -93,7 +96,7 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
     # default: titlecard (AI-clipper) format — full frame over blurred fill,
     # big top title, no captions. "stacked" = facecam strip + gameplay strip
     # (for gameplay clips), "camera" = classic face crop.
-    layout = (cfg.get("render", {}) or {}).get("layout", "titlecard")
+    layout = (cfg.get("render", {}) or {}).get("layout", "auto")
     _no_gameplay = ("just chatting", "irl", "music", "chatting", "podcast")
     game_name = (hl.get("game") if isinstance(hl, dict) else None) or ""
     stacked_wanted = layout == "stacked" or (
@@ -139,12 +142,21 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
     out_path = os.path.join(out_dir, _slug(creator), f"{video_id}_clip{idx}.mp4")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
-    render.render_clip(vod_path, hl["start"], hl["end"], out_path,
+    temporary = os.path.join(work,"rendering.mp4")
+    render.render_clip(vod_path, hl["start"], hl["end"], temporary,
                        ass_path=ass_path, x_center=x_center,
                        loudnorm=cfg.get("smart_render", {}).get("loudnorm", True),
-                       layout="stacked" if stacked_wanted and face_box else layout,
+                       layout="stacked" if stacked_wanted and face_box else ("camera" if layout == "auto" else layout),
                        face_box=face_box,
-                       title_text=f"{creator} BEST MOMENTS")
+                       title_text=hook or creator)
+    try:
+        engine.validate(temporary)
+        os.replace(temporary, out_path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    if hl.get('source'):
+        engine.record(cfg,creator,hl['source'],hl,words)
     if dd_cfg.get("enabled", True):
         dedupe.store(env, f"{video_id}_{idx}", cfg["work_dir"],
                      {"creator": creator, "hook": hook})
@@ -157,6 +169,7 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
 
 def _mark_done(state, work_dir, name, cid, c, made, hooks=None, collab=None):
     state.setdefault(name, {})[cid] = {
+        **{k:c[k] for k in ('created','velocity','staged','views','duration','trend','url') if k in c},
         "title": c["title"], "clips": made,
         "game": c.get("game"), "creator": name,
         "paths": made,
@@ -192,7 +205,7 @@ def _pending_paths(cfg):
         with open(ledger_p) as f:
             ledger = json.load(f)
     files = glob.glob(os.path.join(cfg["out_dir"], "*", "*.mp4"))
-    return [f for f in sorted(files) if _relkey(f) not in ledger]
+    return [f for f in sorted(files) if engine.eligible(_relkey(f),ledger,engine.time.time())]
 
 
 def backfill_queue(cfg, min_pending=None, only_channel=None):
@@ -213,17 +226,13 @@ def backfill_queue(cfg, min_pending=None, only_channel=None):
     hooks = {}
 
     # radar mode: an empty queue farms the hottest proven moment's creator
-    if not only_channel and (cfg.get("radar") or {}).get("mode", "radar") == "radar":
-        try:
-            from . import radar
-            radar_creator = radar.consume(cfg)
-            if radar_creator:
-                only_channel = radar_creator
-        except Exception as e:
-            print(f"  (radar unavailable: {e} — backfilling fresh)")
-
+    targets = radar._load_queue(cfg).get('queue',[]) if cfg.get('radar',{}).get('mode')=='radar' else []
     # higher-priority channels get first pick at the queue
-    for ch in sorted(cfg["channels"], key=lambda c: -c.get("priority", 1)):
+    import random
+    channels = list(cfg['channels'])
+    random.shuffle(channels)
+    channels.sort(key=lambda c: not any(q['creator']==c['name'] for q in targets))
+    for ch in channels:
         name = ch["name"]
         if only_channel and only_channel.lower() not in name.lower():
             continue
@@ -255,7 +264,7 @@ def backfill_queue(cfg, min_pending=None, only_channel=None):
                         vod_path, c.get("duration"), clip_length=cfg["clip_length"],
                         n_clips=1, min_gap=1)
                     for hl in spots:
-                        hl["game"] = c.get("game")
+                        hl['game'], hl['source'] = c.get('game'), c
                     for i, hl in enumerate(spots):
                         out, _hook, _collab = process_clip(vod_path, hl, name, cid, i, cfg, cfg["out_dir"])
                         if not out:
@@ -263,7 +272,8 @@ def backfill_queue(cfg, min_pending=None, only_channel=None):
                         made.append(out)
                         need -= 1
                         print(f"      -> {out}")
-                    _mark_done(state, work_dir, name, cid, c, made[-1:], collab=_collab if spots else None)
+                    if spots and out:
+                        _mark_done(state,work_dir,name,cid,c,[out],{out:_hook} if _hook else {},collab=_collab)
                 except Exception as e:
                     print(f"  !! backfill failed on {cid}: {e}")
                 finally:
@@ -286,18 +296,17 @@ def farm_clips(cfg, only_channel=None):
     work_dir = cfg["work_dir"]
     state = _load_state(work_dir)
 
-    if not only_channel and (cfg.get("radar") or {}).get("mode", "radar") == "radar":
-        try:
-            from . import radar
-            radar_creator = radar.consume(cfg)
-            if radar_creator:
-                only_channel = radar_creator
-        except Exception as e:
-            print(f"  (radar unavailable: {e} — farming fresh)")
-
+    targets = radar._load_queue(cfg).get('queue',[]) if cfg.get('radar',{}).get('mode')=='radar' else []
+    limit = max(0, min(6,cfg.get("min_queue",12)-len(_pending_paths(cfg))))
+    if not limit:
+        return []
     # higher-priority channels get farmed first (and their clips land earlier
     # in the release queue)
-    for ch in sorted(cfg["channels"], key=lambda c: -c.get("priority", 1)):
+    import random
+    channels = list(cfg['channels'])
+    random.shuffle(channels)
+    channels.sort(key=lambda c: not any(q['creator']==c['name'] for q in targets))
+    for ch in channels:
         name = ch["name"]
         if only_channel and only_channel.lower() not in name.lower():
             continue
@@ -313,7 +322,14 @@ def farm_clips(cfg, only_channel=None):
         except Exception as e:
             print(f"  !! could not list clips for {name}: {e}")
             continue
+        relevant = [q for q in targets if q['creator']==name]
+        items.sort(key=lambda c:max((engine.match(q,c['title']) for q in relevant),default=0),reverse=True)
+        before = len(results)
         for c in items:
+            if len(results)>=limit:
+                return results
+            if len(results)-before>=2:
+                break
             cid = str(c["id"])
             if cid in state.get(name, {}):
                 print(f"  - [{c.get('views', '?')} views] {c['title'][:55]} (done)")
@@ -325,7 +341,7 @@ def farm_clips(cfg, only_channel=None):
                     vod_path, c.get("duration"), clip_length=cfg["clip_length"],
                     n_clips=1, min_gap=1)
                 for hl in spots:
-                    hl["game"] = c.get("game")
+                    hl['game'], hl['source'] = c.get('game'), c
                 made, hooks, collabs = [], {}, {}
                 for i, hl in enumerate(spots):
                     out, hook, collab = process_clip(vod_path, hl, name, cid, i, cfg, out_dir)
