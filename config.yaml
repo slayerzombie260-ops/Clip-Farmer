@@ -7,7 +7,7 @@ clips_per_video: 3        # how many highlights to cut from each new VOD
 clip_length: 45           # seconds (<=60 keeps it a YouTube Short)
 out_dir: clips            # final rendered vertical clips land here
 work_dir: work            # downloads + temp files (safe to delete)
-min_queue: 3              # keep at least this many clips staged for release;
+min_queue: 12              # keep at least this many clips staged for release;
                           # if fewer, the farm digs back into ALL-TIME top clips
 
 smart_render:
@@ -27,8 +27,8 @@ tiktok:
   mode: draft             # "draft" = upload to TikTok drafts, you tap to publish + tag CSI
                           # "direct" = auto-post publicly with captions (after TikTok audit)
   privacy: SELF_ONLY      # used only when mode: direct
-  client_key: "sbaw8ygfkgbfafdvgq"       # SANDBOX keys (safe to commit; prod keys go in secrets)
-  client_secret: "cwIsDdZIruwodu6gL7W0pOXo1VkhyNLX"
+  client_key: ""
+  client_secret: ""
   refresh_token: ""       # or TT_REFRESH_TOKEN env / repo secret
 
 channels:
@@ -92,10 +92,10 @@ title_template: "{creator} BEST MOMENTS #shorts"
 notify:
   provider: ntfy
   ntfy:
-    topic: "clip-farmer-k7x2m9q4"  # YouTube + farm messages
-    tiktok_topic: "clip-farmer-tiktok-k7x2m9q4"  # TikTok-only messages (subscribe separately)
-    status_topic: "clip-farmer-status-k7x2m9q4"  # on-demand queue reports (subscribe separately)
-    report_topic: "clip-farmer-report-k7x2m9q4"  # weekly Sunday retention report (subscribe separately)
+    topic: ""
+    tiktok_topic: ""
+    status_topic: ""
+    report_topic: ""
   sent:
     from_number: ""
     to_number: ""     # your phone, e.g. "+15551234567"
