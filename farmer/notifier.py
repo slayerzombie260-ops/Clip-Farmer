@@ -79,10 +79,16 @@ def send_sms_twilio(cfg, message):
 
 def send_ntfy(cfg, message, topic=None):
     topic = topic or cfg["topic"]
+    import re
+    if not re.fullmatch('[A-Za-z0-9_-]{1,64}', topic or ''):
+        raise ValueError('Missing or invalid ntfy topic')
+    headers = {'Title':'Clip Farmer','Tags':'film_clapper','Click':'https://github.com/slayerzombie260-ops/Clip-Farmer/actions'}
+    if os.getenv('NTFY_TOKEN'):
+        headers['Authorization'] = 'Bearer ' + os.environ['NTFY_TOKEN']
     req = urllib.request.Request(
         f"https://ntfy.sh/{topic}",
         data=message.encode(),
-        headers={"Title": "Clip Farmer", "Tags": "film_clapper"},
+        headers=headers,
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=30, context=_ssl_context()) as resp:
@@ -105,13 +111,21 @@ def notify(cfg, message, topic=None):
         elif provider == "twilio":
             send_sms_twilio(cfg["twilio"], message)
         elif provider == "ntfy":
-            send_ntfy(cfg["ntfy"], message, topic=topic)
+            import time
+            for delay in (0, 2, 6):
+                time.sleep(delay)
+                try:
+                    send_ntfy(cfg['ntfy'], message, topic=topic)
+                    break
+                except Exception:
+                    if delay == 6:
+                        raise
         else:
             print(f"  (notify: unknown provider {provider!r}, skipping)")
             return False
         return True
     except Exception as e:
-        print(f"  !! notification failed: {e}")
+        print("::warning::Notification failed", type(e).__name__)
         return False
 
 
