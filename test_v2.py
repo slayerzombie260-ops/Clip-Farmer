@@ -96,3 +96,26 @@ class Integration(unittest.TestCase):
         self.assertEqual(load_config()['min_queue'],12)
         for path in (root/'.github/workflows').glob('*.yml'):
             self.assertIn('jobs',yaml.safe_load(path.read_text()))
+
+    def test_framing(self):
+        from farmer import render
+        src=Path('wide.mp4').resolve()
+        subprocess.run(['ffmpeg','-loglevel','error','-y','-f','lavfi','-i','testsrc2=size=640x360:rate=5','-t','1',str(src)],check=True)
+        for pos in ((.2,.8),[.2,.7,1.]):
+            try:
+                render.render_clip(str(src),0,1,str(self.path.resolve()),x_center=pos,loudnorm=False)
+            except subprocess.CalledProcessError as exc:
+                self.fail(exc.stderr.decode()[-800:])
+
+    def test_watch_id(self):
+        self.assertEqual(e.video_id('https://youtube.com/watch?v=abc&feature=shorts'),'abc')
+        self.assertEqual(e.video_id('https://youtu.be/abc'),'abc')
+
+    def test_phone_retries(self):
+        with patch.object(notifier,'send_ntfy',side_effect=[OSError(),OSError(),None]) as mock,patch('time.sleep'):
+            self.assertTrue(notifier.notify({'provider':'ntfy','ntfy':{}},'check'))
+            self.assertEqual(mock.call_count,3)
+
+    def test_dashboard_script(self):
+        html=(Path(__file__).resolve().parent/'docs/dashboard.html').read_text()
+        subprocess.run(['node','--check'],input=html.split('<script>')[1].split('</script>')[0],text=True,check=True)
