@@ -109,10 +109,17 @@ def performance(row):
         w*min(1,max(0,n)/views/rate) for w,n,rate in zip((15,10,10,10),(subs,shares,comments,likes),(.01,.02,.02,.08))),1)
 
 
+def video_id(url):
+    from urllib.parse import urlparse,parse_qs
+    parsed=urlparse(url)
+    return parse_qs(parsed.query).get('v',[parsed.path.rstrip('/').split('/')[-1]])[0]
+
+
 def rank(paths, meta, ledger, key):
     stats = load('scores')
     history = [k for k in ledger if k.endswith('.mp4')]
     recent = [Path(k).parent.name for k in history[-2:]]
+    features=ledger.get('_features',{})
     def score(path):
         k = key(path)
         c = Path(k).parent.name
@@ -120,8 +127,15 @@ def rank(paths, meta, ledger, key):
         age = max(0,(time.time()-item.get('staged',time.time()))/3600)
         source_age = max(1,(time.time()-epoch(item['created']))/3600) if item.get('created') else age+24
         velocity = max(item.get('velocity',0),(item.get('views') or 0)/source_age)
-        samples = [stats[ledger[h].split('/')[-1]] for h in history if Path(h).parent.name==c and ledger[h].split('/')[-1] in stats]
+        samples = [stats[video_id(ledger[h])] for h in history if Path(h).parent.name==c and video_id(ledger[h]) in stats]
         learned = (sum(samples)+150)/(len(samples)+3)
+        # Smooth sparse creator, game, length, hook and local slot observations.
+        slot=dt.datetime.now(__import__('zoneinfo').ZoneInfo('America/Boise')).hour//6
+        proposed=[item.get('game'),int(item.get('duration') or 0)//10,bool(item.get('hooks')),slot]
+        for i,feature in enumerate(proposed):
+            subset=[stats[v] for v,row in features.items() if v in stats and row[i]==feature]
+            if subset:
+                learned=.8*learned+.2*(sum(subset)+150)/(len(subset)+3)
         interest = 10*bool(item.get('hooks'))+5*bool(item.get('collab'))+5*bool(item.get('trend'))
         value = 30*min(1,math.log10(1+velocity)/4)+.25*learned+interest+15/(1+source_age/48)+10*(c not in recent)
         item['score'] = round(value)
