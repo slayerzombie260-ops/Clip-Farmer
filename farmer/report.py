@@ -82,7 +82,11 @@ def build_report(cfg, days=7):
             rows = r.get("rows", [])
             if not rows:
                 continue
+            sample = engine.load('pulse').get(vid,{}).get('day')
             result = engine.performance(rows[0])
+            if result is not None and sample is not None:
+                import math
+                result += 25*(min(1,math.log10(1+sample)/5)-min(1,math.log10(1+rows[0][0])/5))
             if result is None:
                 continue
             scores[vid] = result
@@ -120,3 +124,30 @@ def run(cfg):
     print(msg)
     notifier.notify_report(cfg.get("notify", {}), msg)
     return ok
+
+
+def pulse(cfg):
+    """Sample public counters for the latest releases. Never store subscriber totals privately hidden by the channel."""
+    from . import engine,notifier
+    from .uploads import get_service
+    import time
+    yt=get_service(cfg['upload'],allow_browser=False)
+    ledger=engine.load('upload_state')
+    ids=[url.split('/')[-1] for k,url in ledger.items() if k.endswith('.mp4')][-16:]
+    if not ids:
+        return
+    data=engine.load('pulse')
+    counters=yt.channels().list(part='statistics',mine=True).execute()['items'][0]['statistics']
+    data['views']=int(counters['viewCount'])
+    data['subscribers']=None if counters.get('hiddenSubscriberCount') else counters.get('subscriberCount')
+    for video in yt.videos().list(part='snippet,statistics',id=','.join(ids)).execute().get('items',[]):
+        vid=video['id']
+        age=(time.time()-engine.epoch(video['snippet']['publishedAt']))/3600
+        views=int(video['statistics'].get('viewCount',0))
+        rec=data.setdefault(vid,{})
+        rec['views']=views
+        if 23<=age<=25 and abs(age-24)<abs(rec.get('hours',100)-24):
+            rec.update(hours=round(age,2),day=views)
+        if views>=10000 and age<=24 and not rec.get('alert'):
+            rec['alert']=notifier.notify(cfg['notify'],f"Trending • {views:,} views in {age:.1f}h\nhttps://youtu.be/{vid}")
+    engine.store('pulse',data)
