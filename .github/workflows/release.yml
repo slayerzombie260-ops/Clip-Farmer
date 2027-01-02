@@ -17,6 +17,7 @@ concurrency:
   group: clip-farmer
   cancel-in-progress: false
 env:
+  APPROVED_CREATORS: ${{ vars.APPROVED_CREATORS }}
   ARTIFACT_QUEUE: '1'
   NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
   NTFY_TIKTOK_TOPIC: ${{ secrets.NTFY_TIKTOK_TOPIC }}
@@ -61,6 +62,9 @@ jobs:
           GH_PAT: ${{ secrets.GH_PAT }}
         run: python run.py upload ${{ inputs.force == true && '--force' || '' }}
 
+      - name: Refresh public counters and notify on breakout
+        continue-on-error: true
+        run: python -c "from farmer.report import pulse; from farmer.config import load_config; pulse(load_config())"
       - name: Prepare queue snapshot
         if: always() && steps.restore.outcome == 'success'
         id: pack
