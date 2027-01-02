@@ -11,7 +11,7 @@ query($login:String!,$limit:Int!,$period:ClipsPeriod!){
     clips(criteria:{period:$period, sort:VIEWS_DESC}, first:$limit){
       edges{
         node{
-          slug title viewCount durationSeconds url
+          slug title viewCount durationSeconds url createdAt
           game{ displayName }
         }
       }
@@ -45,6 +45,7 @@ def top_clips(channel, limit=5, period="LAST_MONTH"):
             "id": n["slug"],
             "title": n["title"],
             "url": n["url"],
+            "created": n.get("createdAt"),
             "views": n.get("viewCount", 0),
             "duration": n.get("durationSeconds"),
             "game": (n.get("game") or {}).get("displayName"),
