@@ -29,7 +29,7 @@ def _prune_uploaded():
             os.remove(mp4)
 
 
-_STATE_FILES = ("work/scores.json", "work/state.json", "work/upload_state.json", "work/fingerprints.json", "work/radar.json")
+_STATE_FILES = ("work/queue.json", "work/scores.json", "work/state.json", "work/upload_state.json", "work/fingerprints.json", "work/radar.json")
 
 
 def _stage(path, n):
@@ -98,7 +98,8 @@ def commit_state():
     for f in _STATE_FILES:
         if os.path.exists(f):
             _git("add", "-f", f)
-    _git('add','-u','--','clips') if os.path.isdir('clips') and subprocess.check_output(['git','ls-files','clips']) else None
+    if subprocess.check_output(['git','ls-files','clips']):
+        _git('add','-u','--','clips')
     if not os.getenv('ARTIFACT_QUEUE'):
         for mp4 in glob.glob('clips/*/*.mp4'):
             _git('add','-f',mp4)
