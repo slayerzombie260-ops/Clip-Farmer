@@ -258,10 +258,13 @@ def render_clip(src, start, end, out_path, ass_path=None, crf=21, x_center=None,
     if layout == "stacked" and face_box:
         return _render_stacked(src, start, end, out_path, ass_path=ass_path,
                                crf=crf, face_box=face_box, loudnorm=loudnorm)
-    vf = ["crop=ih*9/16:ih", "scale=1080:1920", "setsar=1"]
+    vf = ["scale=1080:1920:force_original_aspect_ratio=increase", "crop=1080:1920", "setsar=1"]
     if x_center is not None:
         from .smartcrop import crop_filter
-        vf[0] = crop_filter(x_center)
+        vf[1] = crop_filter(x_center)
+        vf.append('scale=1080:1920')
+        if end-start<=15:
+            vf.extend(['scale=1124:1998','crop=1080:1920'])
     if ass_path:
         vf.append(f"subtitles={os.path.basename(ass_path)}")
     af = [_loudnorm_filter(src, start, end)] if loudnorm else []
