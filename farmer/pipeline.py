@@ -108,6 +108,8 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
     face_box = None
     if cfg.get("smart_render", {}).get("face_tracking", True):
         x_center = smartcrop.detect_face_x(vod_path, hl["start"], hl["end"])
+        if isinstance(x_center,tuple):
+            stacked_wanted=False
         if stacked_wanted or layout == "titlecard":
             face_box = smartcrop.detect_face_box(vod_path, hl["start"], hl["end"])
 
@@ -128,7 +130,7 @@ def process_clip(vod_path, hl, creator, video_id, idx, cfg, out_dir):
     else:
         if words:
             # stacked layout: captions ride the seam between cam and game bands
-            mv = render.GAME_H - 60 if face_box else 220
+            mv = render.GAME_H - 60 if face_box or isinstance(x_center,tuple) else 355
         ass_path = captions.build_ass(
             words,
             os.path.join(os.path.dirname(vod_path), f"{video_id}_clip{idx}.ass"),
@@ -299,7 +301,10 @@ def farm_clips(cfg, only_channel=None):
     targets = radar._load_queue(cfg).get('queue',[]) if cfg.get('radar',{}).get('mode')=='radar' else []
     limit = max(0, min(6,cfg.get("min_queue",12)-len(_pending_paths(cfg))))
     if not limit:
-        return []
+        if targets and len(_pending_paths(cfg))<16:
+            limit=1
+        else:
+            return []
     # higher-priority channels get farmed first (and their clips land earlier
     # in the release queue)
     import random
