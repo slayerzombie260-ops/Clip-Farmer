@@ -21,4 +21,9 @@ def load_config(path=DEFAULT_CONFIG):
         cfg['tiktok'][key] = os.getenv('TT_' + key.upper(), '')
     for key in ('topic','status_topic','report_topic','tiktok_topic'):
         cfg['notify']['ntfy'][key] = os.getenv('NTFY_' + key.upper(), '')
+    cfg['discovery'] = {"Kai Cenat":"kaicenat","Fanum":"fanum","PlaqueBoyMax":"plaqueboymax","JasonTheWeen":"jasontheween","Sketch":"thesketchreal","xQc":"xqc","Marlon":"marlon","Duke Dennis":"dukedennis","Agent00":"agent00","IShowSpeed":"ishowspeed"}
+    enabled = set(os.getenv('APPROVED_CREATORS','').split(','))
+    for name,login in cfg['discovery'].items():
+        if name in enabled:
+            cfg['channels'].append(dict(name=name,url='https://www.twitch.tv/'+login,clips=5,period='LAST_WEEK'))
     return cfg
