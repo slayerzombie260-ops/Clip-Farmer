@@ -6,12 +6,21 @@ on:
     - cron: "0 3 * * 1"
   workflow_dispatch:
 permissions:
-  contents: read
+  actions: read
+  contents: write
 concurrency:
   group: clip-farmer
   cancel-in-progress: false
+env:
+  ARTIFACT_QUEUE: '1'
+  NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+  NTFY_TIKTOK_TOPIC: ${{ secrets.NTFY_TIKTOK_TOPIC }}
+  NTFY_REPORT_TOPIC: ${{ secrets.NTFY_REPORT_TOPIC }}
+  NTFY_STATUS_TOPIC: ${{ secrets.NTFY_STATUS_TOPIC }}
+  NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
 jobs:
   report:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,5 +31,10 @@ jobs:
         run: pip install -r requirements.txt
       - name: Send weekly report
         env:
-          YT_CREDENTIALS: ${{ secrets.YT_CREDENTIALS }}
-        run: python run.py report
+          TOKEN: ${{ secrets.YT_TOKEN }}
+          CLIENT: ${{ secrets.YT_CLIENT_SECRETS }}
+        run: |
+          printf '%s' "$TOKEN" > token.json
+          printf '%s' "$CLIENT" > client_secrets.json
+          python run.py report
+          python -c "from farmer.cloud import commit_state; commit_state()"
