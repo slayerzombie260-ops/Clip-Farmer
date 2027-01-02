@@ -9,12 +9,21 @@ on:
     - cron: "0 6,12,18,0 * * *"
   workflow_dispatch:          # manual "Run workflow" button
 permissions:
+  actions: read
   contents: write   # Persist state step pushes ledger/clips back to the repo
 concurrency:
   group: clip-farmer
   cancel-in-progress: false
+env:
+  ARTIFACT_QUEUE: '1'
+  NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+  NTFY_TIKTOK_TOPIC: ${{ secrets.NTFY_TIKTOK_TOPIC }}
+  NTFY_REPORT_TOPIC: ${{ secrets.NTFY_REPORT_TOPIC }}
+  NTFY_STATUS_TOPIC: ${{ secrets.NTFY_STATUS_TOPIC }}
+  NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
 jobs:
   farm:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +38,11 @@ jobs:
           path: ~/.cache/huggingface
           key: whisper-small
 
+      - name: Restore queued clips
+        id: restore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m farmer.operations restore
       - name: Install dependencies
         run: pip install -r requirements.txt
 
@@ -44,21 +58,36 @@ jobs:
           printf '%s' "$TOKEN" > token.json
 
       - name: Radar scan (watch clipper channels for proven bangers)
-        run: python run.py radar-scan || true
+        run: python run.py radar-scan
 
       - name: Farm new clips
         run: python run.py clips
 
-      - name: Notify on failure
-        if: failure()
-        env:
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: |
-          if [ -n "$NTFY_TOPIC" ]; then
-            curl -s -H "Title: Clip Farmer — FARM FAILED" -H "Tags: warning" \
-              -d "farm workflow crashed. Check logs: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-              https://ntfy.sh/$NTFY_TOPIC
-          fi
-
+      - name: Prepare queue snapshot
+        if: always() && steps.restore.outcome == 'success'
+        id: pack
+        run: python -m farmer.operations pack
+      - uses: actions/upload-artifact@v4
+        id: bundle
+        if: always() && steps.pack.outputs.refresh == 'true'
+        with:
+          name: queue-${{ github.run_attempt }}
+          path: bundle/
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
       - name: Persist state
-        run: python -c "from farmer.cloud import commit_state; commit_state()"
+        if: always() && steps.restore.outcome == 'success'
+        env:
+          PACK: ${{ steps.pack.outcome }}
+          BUNDLE: ${{ steps.bundle.outcome }}
+        run: |
+          if [[ "$PACK" != success || "$BUNDLE" == failure ]]; then
+            git restore work/queue.json 2>/dev/null || rm -f work/queue.json
+          elif [[ "$BUNDLE" == success ]]; then
+            git rm --cached --ignore-unmatch --quiet -- 'clips/*/*.mp4'
+          fi
+          python -c "from farmer.cloud import commit_state; commit_state()"
+      - name: Report failure
+        if: failure()
+        run: python -c "from farmer.config import load_config; from farmer.notifier import notify; notify(load_config()['notify'], 'Failed workflow • ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}')"
