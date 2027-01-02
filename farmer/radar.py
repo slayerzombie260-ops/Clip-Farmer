@@ -116,20 +116,15 @@ def scan(cfg):
         for v in entries:
             if v["video_id"] in data["seen"]:
                 continue
-            data["seen"].append(v["video_id"])
-            age = now - v["published"]
-            if v["views"] and v["views"] < min_views:
-                continue                      # not proven enough
-            if v["views"] == 0 and age > max_age:
-                continue                      # stale and unproven
-            if age > max_age:
-                continue                      # old news
-            data["seen"].append(v["video_id"])
+            age = now - v['published']
+            if age > max_age or v['views'] < min_views:
+                continue
             if creator and len(data["queue"]) < 200:
+                data["seen"].append(v["video_id"])
                 data["queue"].append({
                     "video_id": v["video_id"], "title": v["title"],
                     "views": v["views"], "creator": creator,
-                    "channel": name, "age_hours": int(age.total_seconds() // 3600),
+                    "published": v["published"].timestamp(), "channel": name, "age_hours": int(age.total_seconds() // 3600),
                 })
                 added.append((creator, v["title"], v["views"]))
             if len(added) >= max_add:
@@ -137,25 +132,9 @@ def scan(cfg):
         if len(added) >= max_add:
             break
 
-    # hottest first: proven demand floats to the front of the farm line
-    data["queue"].sort(key=lambda q: -q.get("views", 0))
-    _save_queue(cfg, data)
-    for cr, t, v in added:
-        print(f"radar: + [{cr}] {t} ({v:,} views)")
-    if not added:
-        print("radar: no new proven clips this pass")
+    data['seen'] = list(dict.fromkeys(data['seen']))[-2000:]
+    data['queue'] = [q for q in data['queue'] if now.timestamp()-q.get('published',0) <= max_age.total_seconds()]
+    data['queue'].sort(key=lambda q: -q['views']/max(1,(now.timestamp()-q['published'])/3600))
+    _save_queue(cfg,data)
+    print('Radar added',len(added),'moments')
     return added
-
-
-def consume(cfg):
-    """Pop the hottest radar entry and return the creator name to farm
-    (or None -> caller falls back to fresh mode)."""
-    data = _load_queue(cfg)
-    q = data.get("queue") or []
-    if not q:
-        return None
-    entry = q.pop(0)
-    _save_queue(cfg, data)
-    print(f"radar: farming [{entry['creator']}] because: {entry['title']} "
-          f"({entry.get('views', 0):,} views, {entry.get('age_hours', '?')}h old)")
-    return entry["creator"]
