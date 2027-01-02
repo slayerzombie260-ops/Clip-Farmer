@@ -133,7 +133,7 @@ def pulse(cfg):
     import time
     yt=get_service(cfg['upload'],allow_browser=False)
     ledger=engine.load('upload_state')
-    ids=[url.split('/')[-1] for k,url in ledger.items() if k.endswith('.mp4')][-16:]
+    ids=[engine.video_id(url) for k,url in ledger.items() if k.endswith('.mp4')][-16:]
     if not ids:
         return
     data=engine.load('pulse')
