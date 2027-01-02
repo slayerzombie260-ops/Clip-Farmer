@@ -227,7 +227,8 @@ def build_description(entry, creator, hook=None):
         lines.append(title)
     if collab and not hook:
         lines.append(f"ft. {' & '.join(collab)}")
-    lines.append(f"{creator} best moments! Watch till the end")
+    if entry.get('url'):
+        lines.append(f"Source: {creator} • {entry['url']}")
     lines.append("")
     lines.append(" ".join("#" + t for t in tags))
     return _clean_text("\n".join(lines))
@@ -312,7 +313,7 @@ def release_one(upload_cfg, root, force=False):
     folder = os.path.basename(os.path.dirname(path))
     creator = entry.get("creator") or name_map.get(folder, folder)
     entry.setdefault("title", "")
-    hook = (entry.get("hooks") or {}).get(path)
+    hook = next((v for k,v in (entry.get('hooks') or {}).items() if os.path.basename(k)==os.path.basename(path)),None)
     if hook:
         title = _clean_text(f'"{hook}" - {creator} #shorts', 100)
     else:
@@ -334,6 +335,7 @@ def release_one(upload_cfg, root, force=False):
 
     key = _relkey(path)
     ledger[key] = url
+    ledger.setdefault('_features',{})[engine.video_id(url)] = [entry.get('game'),int(entry.get('duration') or 0)//10,bool(hook),_boise_now().hour//6]
     nxt = _next_slot(_boise_now())
     ledger[_META_LAST] = _ts().isoformat(timespec='seconds')
     ledger[_META_NEXT] = nxt.isoformat(timespec='seconds')
