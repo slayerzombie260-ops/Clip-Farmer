@@ -75,12 +75,6 @@ def main():
         except Exception as e:
             notifier.notify(cfg.get("notify", {}), f"Clip Farmer: farm CRASHED — {e}")
             raise
-    elif args.cmd == "radar-scan":
-        from farmer import radar
-        try:
-            radar.scan(cfg)
-        except Exception as e:
-            print(f"radar scan failed (non-fatal): {e}")
         if made:
             queued = len(pipeline._pending_paths(cfg))
             notifier.notify(cfg.get("notify", {}),
@@ -89,6 +83,9 @@ def main():
             queued = len(pipeline._pending_paths(cfg))
             notifier.notify(cfg.get("notify", {}),
                             f"Clip Farmer: no new clips found (queue still has {queued} staged).")
+    elif args.cmd == 'radar-scan':
+        from farmer import radar
+        radar.scan(cfg)
     elif args.cmd == "auth-youtube":
         from farmer import uploads
         uploads.get_service(cfg["upload"], force=getattr(args, "force", False))
@@ -134,16 +131,17 @@ def main():
             p = pending[0]
             creator = _os.path.basename(_os.path.dirname(p))
             msg = (f"Clip Farmer: {len(pending)} in queue — one loaded and "
-                   f"ready — next up: {creator}")
+                   f"ready — sample: {creator}")
         else:
             msg = ("Clip Farmer: 0 pre-staged — queue refills automatically at "
                    f"the next slot ({nxt.strftime('%a %I:%M %p').lstrip('0')} "
-                   f"Caldwell); a fresh clip is farmed on demand, never runs dry")
+                   f"Caldwell); a fresh clip is farmed on demand, subject to availability")
         print(msg)
         notifier.notify_status(root.get("notify", {}), msg)
     elif args.cmd == "report":
         from farmer import report
-        report.run(cfg)
+        if not report.run(cfg):
+            raise SystemExit(1)
     elif args.cmd == "demo-tiktok":
         import demo_tiktok
         demo_tiktok.main()
