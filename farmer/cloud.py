@@ -23,13 +23,13 @@ def _prune_uploaded():
         return
     with open(ledger_path) as f:
         ledger = json.load(f)
-    keys = {os.path.basename(k) for k in ledger if not k.startswith("_")}
+    keys = {k for k in ledger if not k.startswith("_") and k not in ledger.get("_drafts",{})}
     for mp4 in glob.glob(os.path.join("clips", "*", "*.mp4")):
-        if os.path.basename(mp4) in keys:
+        if mp4.replace(os.sep,'/') in keys:
             os.remove(mp4)
 
 
-_STATE_FILES = ("work/state.json", "work/upload_state.json", "work/fingerprints.json", "work/radar.json")
+_STATE_FILES = ("work/scores.json", "work/state.json", "work/upload_state.json", "work/fingerprints.json", "work/radar.json")
 
 
 def _stage(path, n):
@@ -98,8 +98,10 @@ def commit_state():
     for f in _STATE_FILES:
         if os.path.exists(f):
             _git("add", "-f", f)
-    for mp4 in glob.glob(os.path.join("clips", "*", "*.mp4")):
-        _git("add", "-f", mp4)
+    _git('add','-u','--','clips') if os.path.isdir('clips') and subprocess.check_output(['git','ls-files','clips']) else None
+    if not os.getenv('ARTIFACT_QUEUE'):
+        for mp4 in glob.glob('clips/*/*.mp4'):
+            _git('add','-f',mp4)
     done = subprocess.run(["git", "diff", "--cached", "--quiet"], capture_output=True)
     if done.returncode == 0:
         return False  # nothing changed
