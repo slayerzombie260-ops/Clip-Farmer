@@ -1,0 +1,17 @@
+name: Verify Clip Farmer
+on:
+  push:
+    branches: [clip-farmer-v2]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m compileall -q farmer run.py
+      - run: python -m unittest discover -p 'test_v2*.py' -v
