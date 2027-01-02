@@ -108,5 +108,5 @@ def crop_filter(width_frac, out_w_num=9, out_w_den=16):
     """Build the crop filter string for an x-center at `width_frac` of the width."""
     if width_frac is None:
         return "crop=ih*9/16:ih"
-    expr = f"clip((in_w-ih*{out_w_num}/{out_w_den})*{width_frac:.4f},0,in_w-ih*{out_w_num}/{out_w_den})"
+    expr = f"clip(in_w*{width_frac:.4f}-ih*{out_w_num}/{out_w_den}/2,0,in_w-ih*{out_w_num}/{out_w_den})"
     return f"crop=ih*{out_w_num}/{out_w_den}:ih:'{expr}':0"
