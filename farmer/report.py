@@ -68,26 +68,38 @@ def build_report(cfg, days=7):
     ya = _analytics_service(up)
     # NOTE: bulk dimensions=video queries return 400 for this channel, so we
     # query each video individually with filters=video==ID (small N, fine).
+    from . import engine
+    scores = engine.load('scores')
     scored = []
     scope_err = None
     for title, vid in vids:
         try:
             r = ya.reports().query(
                 ids="channel==MINE", startDate=start, endDate=end,
-                metrics="views,averageViewPercentage",
+                metrics="views,averageViewPercentage,subscribersGained,shares,comments,likes",
                 filters=f"video=={vid}",
             ).execute()
             rows = r.get("rows", [])
-            views, avg_pct = (rows[0][0], rows[0][1]) if rows else (0, 0.0)
+            if not rows:
+                continue
+            result = engine.performance(rows[0])
+            if result is None:
+                continue
+            scores[vid] = result
+            views,avg_pct = rows[0][:2]
         except Exception as e:
             if "insufficient" in str(e).lower():
                 scope_err = e
                 break
-            views, avg_pct = 0, 0.0  # stats not processed yet for this video
+            print("::warning::Missing analytics",type(e).__name__)
+            continue
         scored.append((title, vid, views, avg_pct))
     if scope_err:
         return ("[Report] token missing analytics scope — run 'python run.py "
                 "auth-youtube --force' once, then update the YT_TOKEN secret", False)
+    if not scored:
+        return ('[Report] No usable analytics yet',False)
+    engine.store('scores',scores)
     total_views = sum(s[2] for s in scored)
     best_ret = max(scored, key=lambda s: s[3])
     worst_ret = min(scored, key=lambda s: s[3])
