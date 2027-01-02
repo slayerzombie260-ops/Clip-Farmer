@@ -69,6 +69,7 @@ def detect_face_x(video, start, end, samples=8):
     ffmpeg = ffmpeg_bin()
     tmp = tempfile.mkdtemp(prefix="faces")
     fractions = []
+    pairs = []
     try:
         cascade = _cascade()
         span = max(1.0, end - start)
@@ -91,11 +92,20 @@ def detect_face_x(video, start, end, samples=8):
             faces = cascade.detectMultiScale(gray, 1.15, 5, minSize=(60, 60))
             if len(faces) == 0:
                 continue
+            if len(faces)>=2:
+                a,b=sorted(faces,key=lambda box:-int(box[2])*int(box[3]))[:2]
+                xs=sorted((float(box[0]+box[2]/2)/w for box in (a,b)))
+                if xs[1]-xs[0]>.3:
+                    pairs.append(xs)
             # largest face = primary subject
             x, y, fw, fh = max(faces, key=lambda f: f[2] * f[3])
             fractions.append((x + fw / 2) / w)
         if len(fractions) < max(2, samples // 3):
             return None  # not enough faces found -> plain center crop
+        if len(pairs)>=samples//2:
+            return tuple(float(statistics.median(col)) for col in zip(*pairs))
+        if len(fractions)>=4 and abs(statistics.median(fractions[-2:])-statistics.median(fractions[:2]))>.12:
+            return [float(statistics.median(fractions[:2])),float(statistics.median(fractions[-2:])),span]
         frac = float(statistics.median(fractions))
         return min(0.95, max(0.05, frac))
     except Exception:
@@ -108,5 +118,7 @@ def crop_filter(width_frac, out_w_num=9, out_w_den=16):
     """Build the crop filter string for an x-center at `width_frac` of the width."""
     if width_frac is None:
         return "crop=ih*9/16:ih"
-    expr = f"clip(in_w*{width_frac:.4f}-ih*{out_w_num}/{out_w_den}/2,0,in_w-ih*{out_w_num}/{out_w_den})"
+    pos = (f"({width_frac[0]}+({width_frac[1]-width_frac[0]})*clip(t/{width_frac[2]},0,1))"
+           if isinstance(width_frac,list) else f"{width_frac:.4f}")
+    expr = f"clip(in_w*{pos}-ih*{out_w_num}/{out_w_den}/2,0,in_w-ih*{out_w_num}/{out_w_den})"
     return f"crop=ih*{out_w_num}/{out_w_den}:ih:'{expr}':0"
