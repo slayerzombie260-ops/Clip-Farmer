@@ -15,6 +15,7 @@ concurrency:
   group: clip-farmer
   cancel-in-progress: false
 env:
+  APPROVED_CREATORS: ${{ vars.APPROVED_CREATORS }}
   ARTIFACT_QUEUE: '1'
   NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
   NTFY_TIKTOK_TOPIC: ${{ secrets.NTFY_TIKTOK_TOPIC }}
