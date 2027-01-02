@@ -101,6 +101,16 @@ def scan(cfg):
     added = []
     now = datetime.now(timezone.utc)
 
+    # Discovery is read-only. Only an approved channel can enter farm_clips.
+    from .clips import top_clips
+    data['discovery']=[]
+    for name,login in cfg.get('discovery',{}).items():
+        try:
+            for item in top_clips(login,limit=2,period='LAST_DAY'):
+                data['discovery'].append(dict(creator=name,title=item['title'],views=item['views'],url=item['url']))
+        except Exception as exc:
+            print('Discovery unavailable',name,type(exc).__name__)
+    data['discovery'].sort(key=lambda v:-v['views'])
     for ch in channels:
         name = ch.get("name") or ch.get("url")
         creator = ch.get("creator")
