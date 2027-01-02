@@ -26,6 +26,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 _ALIGNMENT = {"bottom": 2, "center": 5}
 
 
+from functools import lru_cache
+
+
+@lru_cache(maxsize=1)
+def _model(size):
+    from faster_whisper import WhisperModel
+    return WhisperModel(size,device='cpu',compute_type='int8')
+
+
 def transcribe_words(path, model_size="small"):
     """Return [{start, end, word}] for an audio/video file."""
     import av
@@ -35,11 +44,12 @@ def transcribe_words(path, model_size="small"):
     def _av_open_compat(*args, **kwargs):
         kwargs.pop("metadata_errors", None)
         return _orig_av_open(*args, **kwargs)
-    av.open = _av_open_compat
+    if getattr(av.open,'__name__','') != '_av_open_compat':
+        av.open = _av_open_compat
 
-    from faster_whisper import WhisperModel
-    model = WhisperModel(model_size, device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(path, word_timestamps=True, vad_filter=True)
+    model = _model(model_size)
+    segments, _ = model.transcribe(path, word_timestamps=True, vad_filter=True,
+        hotwords='CaseOh OhnePixel Jynxzi StableRonaldo Joe Bartolozzi LosPollosTV DrDonut Twitch')
     words = []
     for seg in segments:
         for w in seg.words or []:
