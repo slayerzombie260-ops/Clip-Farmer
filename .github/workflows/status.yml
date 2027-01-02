@@ -4,18 +4,32 @@ name: status
 on:
   workflow_dispatch:
 permissions:
+  actions: read
   contents: read
 concurrency:
   group: clip-farmer
   cancel-in-progress: false
+env:
+  ARTIFACT_QUEUE: '1'
+  NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+  NTFY_TIKTOK_TOPIC: ${{ secrets.NTFY_TIKTOK_TOPIC }}
+  NTFY_REPORT_TOPIC: ${{ secrets.NTFY_REPORT_TOPIC }}
+  NTFY_STATUS_TOPIC: ${{ secrets.NTFY_STATUS_TOPIC }}
+  NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
 jobs:
   status:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Restore queued clips
+        id: restore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m farmer.operations restore
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Report status
