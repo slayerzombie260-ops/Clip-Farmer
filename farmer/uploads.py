@@ -233,6 +233,31 @@ def build_description(entry, creator, hook=None):
     return _clean_text("\n".join(lines))
 
 
+from . import engine
+
+
+def retry_draft(root, ledger):
+    from . import notifier, tiktok
+    if not root.get('tiktok',{}).get('enabled'):
+        return
+    jobs = ledger.setdefault('_drafts',{})
+    for key,job in list(jobs.items()):
+        if job['attempts']>=3 or job['retry']>engine.time.time():
+            continue
+        try:
+            tiktok.post_video(root,key,job['caption'])
+        except Exception as exc:
+            job['attempts'] += 1
+            job['retry'] = engine.time.time()+3600*job['attempts']
+            msg = f"Draft attempt {job['attempts']}/3 failed ({type(exc).__name__}) {key}"
+        else:
+            del jobs[key]
+            msg = 'Draft submitted: '+key+'\n'+job['caption'][:150]
+        engine.store('upload_state',ledger)
+        notifier.notify_tiktok(root.get('notify',{}),msg)
+        break
+
+
 def release_one(upload_cfg, root, force=False):
     """Upload the oldest pending clip if we're inside a release slot.
 
@@ -247,6 +272,9 @@ def release_one(upload_cfg, root, force=False):
             ledger = json.load(f)
     meta = {k: v for k, v in ledger.items() if k.startswith("_")}
 
+    if ledger.get('_paused'):
+        return 'Paused'
+    retry_draft(root,ledger)
     ok, reason = _slot_check(meta)
     if not ok and not force:
         return reason
@@ -263,32 +291,21 @@ def release_one(upload_cfg, root, force=False):
                     if isinstance(p, list):
                         p = p[0]  # legacy [path, hook] pair
                     if isinstance(p, str):
-                        meta_by_path[_relkey(p)] = {"title": e.get("title"), "game": e.get("game"), "creator": e.get("creator", creator)}
+                        meta_by_path[_relkey(p)] = dict(e, creator=e.get("creator",creator))
 
     import glob
     files = sorted(glob.glob(os.path.join(root["out_dir"], "*", "*.mp4")))
-    deferred = ledger.get(_META_DEFER, {})
-    from datetime import timedelta as _td
-    now_dt = _ts()   # UTC-naive, same clock as _ts(v)
-    still_deferred = {k: v for k, v in deferred.items()
-                      if _ts(v) and _ts(v) > now_dt - _td(hours=48)}
-    ledger[_META_DEFER] = still_deferred
-    pending = [p for p in files if _relkey(p) not in ledger
-               and _relkey(p) not in still_deferred]
+    def candidates(paths):
+        now = engine.time.time()
+        return [p for p in paths if engine.eligible(_relkey(p),ledger,now)
+                and now-meta_by_path.get(_relkey(p),{}).get('staged',now)<7*86400]
+    pending = candidates(files)
     if not pending:
-        # queue empty: go back through older viral clips before giving up
-        print("queue empty -> backfilling from older top clips...")
         backfill_queue(root, min_pending=1)
-        import glob as _g
-        files = sorted(_g.glob(os.path.join(root["out_dir"], "*", "*.mp4")))
-        pending = [p for p in files if _relkey(p) not in ledger]
+        pending = candidates(sorted(glob.glob(os.path.join(root['out_dir'],'*','*.mp4'))))
     if not pending:
-        return "nothing pending — even the backfill found nothing new"
-
-    # the chamber always loads the highest-priority creator's clip first
-    prio_by_slug = {_slug(ch["name"]): ch.get("priority", 1) for ch in root["channels"]}
-    pending.sort(key=lambda p: -prio_by_slug.get(os.path.basename(os.path.dirname(p)), 1))
-
+        return 'nothing eligible'
+    pending = engine.rank(pending,meta_by_path,ledger,_relkey)
     path = pending[0]
     entry = meta_by_path.get(_relkey(path)) or ledger.get(_relkey(path), {})
     name_map = {_slug(ch["name"]): ch["name"] for ch in root["channels"]}
@@ -315,50 +332,18 @@ def release_one(upload_cfg, root, force=False):
             json.dump(ledger, f, indent=2)
         raise RuntimeError(f"{os.path.basename(path)} deferred (will retry in 48h): {e}") from e
 
-    # mirror to TikTok if configured (same clip, same caption)
-    tt_status = ""
-    if root.get("tiktok", {}).get("enabled"):
-        try:
-            from . import notifier, tiktok
-            tiktok.post_video(root, path, f"{title}\n\n{description}")
-            tt_status = " + TikTok"
-            notifier.notify_tiktok(root.get("notify", {}),
-                                   f"draft ready in your TikTok inbox: {os.path.basename(path)}\n"
-                                   f"caption to paste: {title}")
-        except Exception as e:
-            print(f"  !! TikTok post failed: {e}")
-            tt_status = " (TikTok FAILED)"
-            try:
-                from . import notifier
-                notifier.notify_tiktok(root.get("notify", {}),
-                                       f"post FAILED for {os.path.basename(path)} — {e}")
-            except Exception:
-                pass
-
-    ledger[_relkey(path)] = url
-    now = _boise_now()
-    nxt = _next_slot(now)
-    ledger[_META_LAST] = _ts().isoformat(timespec="seconds")
-    ledger[_META_NEXT] = nxt.isoformat(timespec="seconds")
-    with open(state_p, "w") as f:
-        json.dump(ledger, f, indent=2)
-
-    # ⚡ Joe Bart jump-the-queue notice (JB only): he shipped while a
-    # lower-priority clip was next in line — wrapped so it can NEVER fail a release
-    try:
-        if len(pending) > 1:
-            win_folder = os.path.basename(os.path.dirname(path))
-            run_folder = os.path.basename(os.path.dirname(pending[1]))
-            if (win_folder == "joe-bart" and run_folder != win_folder
-                    and prio_by_slug.get(win_folder, 1) > prio_by_slug.get(run_folder, 1)):
-                from . import notifier
-                notifier.notify(root.get("notify", {}),
-                                f"⚡ JOE BART bumped the queue: shipped over {run_folder}\n{url}\n"
-                                f"{run_folder} is back at the front of the line")
-    except Exception as e:
-        print(f"  (bump notice failed: {e})")
-
-    return (f"uploaded {os.path.basename(path)} -> {url} "
+    key = _relkey(path)
+    ledger[key] = url
+    nxt = _next_slot(_boise_now())
+    ledger[_META_LAST] = _ts().isoformat(timespec='seconds')
+    ledger[_META_NEXT] = nxt.isoformat(timespec='seconds')
+    ledger.get(_META_DEFER,{}).pop(key,None)
+    if root.get('tiktok',{}).get('enabled'):
+        ledger.setdefault('_drafts',{})[key] = dict(caption=title+'\n'+description,attempts=0,retry=0)
+    engine.store('upload_state',ledger)
+    retry_draft(root,ledger)
+    tt_status = ' • TikTok queued' if key in ledger.get('_drafts',{}) else ''
+    return (f"uploaded {creator} • {entry.get('duration','?')}s • score {entry.get('score','?')} • {os.path.basename(path)} -> {url} "
             f"(next release: {nxt.strftime('%a %I:%M %p').lstrip('0')} Caldwell time){tt_status}")
 
 
