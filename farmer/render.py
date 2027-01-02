@@ -259,7 +259,11 @@ def render_clip(src, start, end, out_path, ass_path=None, crf=21, x_center=None,
         return _render_stacked(src, start, end, out_path, ass_path=ass_path,
                                crf=crf, face_box=face_box, loudnorm=loudnorm)
     vf = ["scale=1080:1920:force_original_aspect_ratio=increase", "crop=1080:1920", "setsar=1"]
-    if x_center is not None:
+    if isinstance(x_center,tuple):
+        def pane(x):
+            return f"crop='min(iw,ih*9/8)':ih:'clip(iw*{x}-ow/2,0,iw-ow)':0,scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960"
+        vf=[f"split=2[a][b];[a]{pane(x_center[0])}[u];[b]{pane(x_center[1])}[v];[u][v]vstack=inputs=2",'setsar=1']
+    elif x_center is not None:
         from .smartcrop import crop_filter
         vf[1] = crop_filter(x_center)
         vf.append('scale=1080:1920')
